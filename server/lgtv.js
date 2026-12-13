@@ -82,6 +82,15 @@ const MANIFEST = {
     vendorId: 'com.lge',
   },
 };
+// Firmware from late 2025 on (webOS 25 and updated older sets) refuses that LG test
+// certificate ("403 Pairing rejected: blacklisted certificate detected") without showing a
+// prompt. Those sets pair fine with the same permissions sent unsigned.
+const UNSIGNED_MANIFEST = {
+  appVersion: MANIFEST.appVersion,
+  manifestVersion: MANIFEST.manifestVersion,
+  permissions: [...new Set([...MANIFEST.permissions, ...MANIFEST.signed.permissions])],
+};
+const isBlacklisted = (err) => err instanceof TvError && err.blacklisted;
 
 // ---- A minimal WebSocket client (text frames only) ----------------------------
 
@@ -235,9 +244,21 @@ export function openSocket(host, port, { secure, timeoutMs = 4000, path = '/' } 
 /**
  * Connects to the TV and registers. With a saved key this is silent; without one the
  * TV shows an "allow this device?" prompt and this waits promptMs for the answer.
- * Resolves with { key, secure, request(uri, payload), close() }.
+ * Resolves with { key, secure, signed, request(uri, payload), close() }.
+ * signed picks the manifest: null tries LG's signed one first and falls back to the
+ * unsigned one when the TV blacklists its certificate.
  */
-export async function defaultConnect(ip, { key = null, secure = null, promptMs = 60000, ports = { wss: WSS_PORT, ws: WS_PORT } } = {}) {
+export async function defaultConnect(ip, { signed = null, ...opts } = {}) {
+  if (signed === false) return connectWith(ip, { ...opts, signed: false });
+  try {
+    return await connectWith(ip, { ...opts, signed: true });
+  } catch (err) {
+    if (!isBlacklisted(err)) throw err;
+    return connectWith(ip, { ...opts, signed: false });
+  }
+}
+
+async function connectWith(ip, { key = null, secure = null, signed = true, promptMs = 60000, ports = { wss: WSS_PORT, ws: WS_PORT } } = {}) {
   // Newer firmware only answers on wss; try what worked last time first.
   const order = secure === false ? [false, true] : [true, false];
   let ws = null;
@@ -264,8 +285,17 @@ export async function defaultConnect(ip, { key = null, secure = null, promptMs =
       return;
     }
     if (msg.id === 'register_0') {
-      if (msg.type === 'registered') registered?.resolve(msg.payload?.['client-key'] ?? key);
-      else if (msg.type === 'error') registered?.reject(new TvError(403, /cancel|denied|reject/i.test(msg.error ?? '') ? 'The TV said no. Choose Accept on the TV when it asks.' : `The TV refused: ${msg.error ?? 'unknown error'}`));
+      // The TV is showing its "allow this device?" prompt: give a person time to answer.
+      if (msg.type === 'response' && msg.payload?.pairingType === 'PROMPT') registered?.prompting();
+      else if (msg.type === 'registered') registered?.resolve(msg.payload?.['client-key'] ?? key);
+      else if (msg.type === 'error') {
+        const text = String(msg.error ?? '');
+        const err = /blacklist/i.test(text)
+          ? new TvError(403, `The TV refused to pair (${text}).`)
+          : new TvError(403, /cancel|denied|reject/i.test(text) ? 'The TV said no. Choose Accept on the TV when it asks.' : `The TV refused: ${text || 'unknown error'}`);
+        if (/blacklist/i.test(text)) err.blacklisted = true;
+        registered?.reject(err);
+      }
       return;
     }
     const w = waiting.get(msg.id);
@@ -295,23 +325,28 @@ export async function defaultConnect(ip, { key = null, secure = null, promptMs =
   };
 
   try {
-    const newKey = await withTimeout(
-      new Promise((resolve, reject) => {
-        registered = { resolve, reject };
-        ws.send(
-          JSON.stringify({
-            type: 'register',
-            id: 'register_0',
-            payload: { forcePairing: false, pairingType: 'PROMPT', manifest: MANIFEST, ...(key ? { 'client-key': key } : {}) },
-          }),
-        );
-      }),
-      key ? 8000 : promptMs,
-      key ? "The TV didn't answer." : 'Nobody chose Accept on the TV in time. Try again.',
-    );
+    const newKey = await new Promise((resolve, reject) => {
+      let timer;
+      const arm = (ms, message) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => reject(new TvError(504, message)), ms);
+      };
+      const done = (fn) => (v) => (clearTimeout(timer), fn(v));
+      registered = { resolve: done(resolve), reject: done(reject), prompting: () => arm(promptMs, 'Nobody chose Accept on the TV in time. Try again.') };
+      if (key) arm(8000, "The TV didn't answer.");
+      else registered.prompting();
+      ws.send(
+        JSON.stringify({
+          type: 'register',
+          id: 'register_0',
+          payload: { forcePairing: false, pairingType: 'PROMPT', manifest: signed ? MANIFEST : UNSIGNED_MANIFEST, ...(key ? { 'client-key': key } : {}) },
+        }),
+      );
+    });
     return {
       key: newKey,
       secure: usedSecure,
+      signed,
       get closed() {
         return closed;
       },
@@ -400,7 +435,7 @@ export function createLgTv({
   idleMs = 20000,
   openPointer = openSocket,
 } = {}) {
-  let config = null; // { ip, name, model, mac, key, secure }
+  let config = null; // { ip, name, model, mac, key, secure, signed }
   let busy = null;
   // The remote control's held session, its last state answer, and the app list.
   let remote = null; // { ready: Promise<session>, pointer: Promise<ws> | null, timer }
@@ -467,7 +502,7 @@ export function createLgTv({
     const m = IPV4.exec(ip);
     if (!m || m.slice(1).some((n) => Number(n) > 255)) throw new TvError(400, "That doesn't look like the TV's address (for example 192.168.1.50).");
     const old = await load();
-    const session = await connect(ip, { key: old.ip === ip ? old.key : null, secure: old.ip === ip ? old.secure : null }).catch((err) => {
+    const session = await connect(ip, { key: old.ip === ip ? old.key : null, secure: old.ip === ip ? old.secure : null, signed: old.ip === ip ? old.signed ?? null : null }).catch((err) => {
       if (err instanceof TvError && err.status === 503) throw new TvError(503, "Can't reach the TV. Switch it on and check it is on the same network.");
       throw err;
     });
@@ -477,7 +512,7 @@ export function createLgTv({
       dropRemote();
       state = null;
       catalog = null;
-      await save({ ip, name, model: info.modelName ?? old.model ?? '', mac: (await macOf(ip)) ?? (old.ip === ip ? old.mac : null) ?? null, key: session.key, secure: session.secure });
+      await save({ ip, name, model: info.modelName ?? old.model ?? '', mac: (await macOf(ip)) ?? (old.ip === ip ? old.mac : null) ?? null, key: session.key, secure: session.secure, signed: session.signed ?? null });
     } finally {
       session.close();
     }
@@ -496,10 +531,11 @@ export function createLgTv({
   async function awake() {
     const c = await load();
     if (!c.ip || !c.key) throw new TvError(409, 'No TV is linked yet. Link it under Speakers.');
-    const opts = { key: c.key, secure: c.secure };
+    const opts = { key: c.key, secure: c.secure, signed: c.signed ?? null };
     const remember = async (session) => {
       const mac = (await macOf(c.ip)) ?? c.mac ?? null;
-      if (mac !== c.mac || session.key !== c.key || session.secure !== c.secure) await save({ ...c, mac, key: session.key, secure: session.secure });
+      const signed = session.signed ?? c.signed ?? null;
+      if (mac !== c.mac || session.key !== c.key || session.secure !== c.secure || signed !== (c.signed ?? null)) await save({ ...c, mac, key: session.key, secure: session.secure, signed });
     };
     const isOn = async (session) => {
       const power = await session.request('com.webos.service.tvpower/power/getPowerState').catch(() => null);
@@ -562,7 +598,7 @@ export function createLgTv({
   async function session() {
     const c = await load();
     if (!c.ip || !c.key) throw new TvError(409, 'No TV is linked yet. Link it under Speakers.');
-    return connect(c.ip, { key: c.key, secure: c.secure });
+    return connect(c.ip, { key: c.key, secure: c.secure, signed: c.signed ?? null });
   }
 
   const readVolume = (r) => {

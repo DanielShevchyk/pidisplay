@@ -15,7 +15,7 @@ function serverFrame(text, opcode = 0x1) {
 }
 
 /** A stand-in LG TV speaking SSAP over plain ws on a random local port. */
-async function fakeTv({ accept = true, key = 'KEY-1' } = {}) {
+async function fakeTv({ accept = true, key = 'KEY-1', blacklist = false } = {}) {
   const seen = [];
   const pointer = [];
   let port = 0;
@@ -31,6 +31,8 @@ async function fakeTv({ accept = true, key = 'KEY-1' } = {}) {
       seen.push(msg);
       const reply = (m) => socket.write(serverFrame(JSON.stringify(m)));
       if (msg.type === 'register') {
+        // Updated firmware refuses LG's old test certificate before any prompt.
+        if (blacklist && msg.payload.manifest.signatures) return reply({ type: 'error', id: msg.id, error: '403 Pairing rejected: blacklisted certificate detected' });
         if (msg.payload['client-key'] === key) return reply({ type: 'registered', id: msg.id, payload: { 'client-key': key } });
         reply({ type: 'response', id: msg.id, payload: { pairingType: 'PROMPT', returnValue: true } });
         if (accept) reply({ type: 'registered', id: msg.id, payload: { 'client-key': key } });
@@ -103,6 +105,26 @@ test('pairs with a TV over a real socket, then reconnects silently with the key'
     assert.equal(tv.seen.at(-1).payload['client-key'], 'KEY-1');
     await again.request('system.launcher/launch', { id: 'spotify-beehive' });
     assert.deepEqual(tv.seen.at(-1).payload, { id: 'spotify-beehive' });
+    again.close();
+  } finally {
+    tv.close();
+  }
+});
+
+test('a TV that blacklists the signed manifest pairs unsigned, keeps the permissions and remembers it', async () => {
+  const tv = await fakeTv({ blacklist: true });
+  try {
+    const s = await defaultConnect('127.0.0.1', { key: 'OLD', ports: tv.ports, promptMs: 2000 });
+    assert.equal(s.key, 'KEY-1');
+    assert.equal(s.signed, false);
+    const unsigned = tv.seen.at(-1).payload.manifest;
+    assert.equal(unsigned.signatures, undefined);
+    assert.equal(unsigned.signed, undefined);
+    for (const perm of ['READ_INSTALLED_APPS', 'CONTROL_MOUSE_AND_KEYBOARD', 'CONTROL_POWER', 'LAUNCH']) assert.ok(unsigned.permissions.includes(perm), perm);
+    s.close();
+    const before = tv.seen.length;
+    const again = await defaultConnect('127.0.0.1', { key: 'KEY-1', signed: false, secure: false, ports: tv.ports });
+    assert.equal(tv.seen.length, before + 1); // straight to unsigned, no refused attempt first
     again.close();
   } finally {
     tv.close();
