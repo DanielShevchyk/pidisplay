@@ -564,12 +564,25 @@ function onDay(events: CalEvent[], day: Date) {
   return events.filter((e) => {
     const s = start(e).getTime();
     const en = end(e).getTime();
-    return s < to && (en > from || (en === s && s >= from));
+    if (!(s < to && (en > from || (en === s && s >= from)))) return false;
+    // An overnight event (a night shift 7p-7a, a late party) belongs to the day it starts, like on a paper
+    // calendar; it only shows on the morning after while it is still going on today.
+    if (overnight(e) && s < from) return sameDay(day, new Date()) && en > Date.now();
+    return true;
   });
 }
 
+/** A timed event under 24 hours that runs past midnight and ends by noon the next day. */
+function overnight(e: CalEvent) {
+  if (e.allDay) return false;
+  const s = start(e);
+  const en = end(e);
+  const noonAfter = new Date(s.getFullYear(), s.getMonth(), s.getDate() + 1, 12).getTime();
+  return !sameDay(s, new Date(en.getTime() - 1)) && en.getTime() - s.getTime() < 86_400_000 && en.getTime() <= noonAfter;
+}
+
 function spansDays(e: CalEvent) {
-  return !e.allDay && !sameDay(start(e), new Date(end(e).getTime() - 1));
+  return !e.allDay && !overnight(e) && !sameDay(start(e), new Date(end(e).getTime() - 1));
 }
 
 function clock(d: Date) {
