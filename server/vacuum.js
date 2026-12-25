@@ -366,6 +366,12 @@ export function createVacuum({
 
   async function poll() {
     if (stopped) return;
+    // After Dreame refused the password, don't try it again on every screen refresh (that can lock
+    // the account): wait for deploy/vacuum.ps1 to save a new one and call reload.
+    if (status === 'signin') {
+      push();
+      return;
+    }
     try {
       busy ??= refresh().finally(() => {
         busy = null;
@@ -399,6 +405,7 @@ export function createVacuum({
 
   async function act(fn) {
     if (status === 'unconfigured') throw new VacuumError(409, 'Add your Dreame account first (deploy/vacuum.ps1)');
+    if (status === 'signin') throw new VacuumError(409, `${problem ?? 'Dreame refused the sign-in'}. Run deploy/vacuum.ps1 again.`);
     if (!device) {
       try {
         await connect();
@@ -473,6 +480,7 @@ export function createVacuum({
   async function reload() {
     clearTimer(timer);
     failures = 0;
+    status = 'connecting';
     props = {};
     updatedAt = null;
     lastExtra = 0;

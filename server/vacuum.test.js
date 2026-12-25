@@ -209,6 +209,19 @@ test('a wrong password shows as a sign-in problem', async () => {
   assert.match(s.problem, /Bad credentials/);
 });
 
+test('after a refused password it waits for new credentials instead of retrying', async () => {
+  let logins = 0;
+  const cloud = { devices: async () => { logins++; throw new DreameCloudError('Bad credentials', { auth: true }); }, close() {} };
+  const vac2 = createVacuum({ loadConfig: async () => ({ username: 'a', password: 'b' }), cloudFactory: () => cloud, autoStart: false, setTimer: () => 0, clearTimer: () => {} });
+  assert.equal((await vac2.reload()).status, 'signin');
+  await vac2.refresh();
+  await vac2.refresh();
+  assert.equal(logins, 1);
+  await assert.rejects(vac2.command({ command: 'start' }), /vacuum\.ps1/);
+  await vac2.reload();
+  assert.equal(logins, 2);
+});
+
 test('an account without a vacuum explains itself', async () => {
   const { vac } = setup({ devices: [{ did: '1', model: 'dreame.hold.w2' }] });
   const s = await vac.reload();

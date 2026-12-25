@@ -727,6 +727,9 @@ async function readResponse(conn) {
  * Keeps one connection per host:port and sends requests over it, retrying once
  * on a fresh connection when a reused one turns out to be dead.
  */
+/** How long an idle connection is reused unless the server's Keep-Alive header says otherwise. */
+const IDLE_REUSE_MS = 8000;
+
 export function createHttpClient({ connect = (opts) => new TlsConnection(opts).connect(), ca = null } = {}) {
   const conns = new Map();
   let chain = Promise.resolve();
@@ -766,10 +769,16 @@ export function createHttpClient({ connect = (opts) => new TlsConnection(opts).c
 
     for (let attempt = 0; attempt < 2; attempt++) {
       let conn = conns.get(key);
+      // Dreame closes idle connections after a few seconds without saying so; don't reuse one that old.
+      if (conn && Date.now() - conn.lastUsed > conn.keepAlive) {
+        drop(key);
+        conn = null;
+      }
       const fresh = !conn || !conn.usable;
       if (fresh) {
         drop(key);
         conn = await connect({ host: u.hostname, port, servername: u.hostname, timeout, ca });
+        conn.keepAlive = IDLE_REUSE_MS;
         conns.set(key, conn);
       }
       conn.timeout = timeout;
@@ -777,6 +786,11 @@ export function createHttpClient({ connect = (opts) => new TlsConnection(opts).c
         conn.write(data ? Buffer.concat([head, data]) : head);
         const res = await readResponse(conn);
         if (!res.reusable) drop(key);
+        else {
+          const ka = /timeout=(\d+)/i.exec(String(res.headers['keep-alive'] ?? ''));
+          if (ka) conn.keepAlive = Math.max(Number(ka[1]) - 2, 2) * 1000;
+          conn.lastUsed = Date.now();
+        }
         return { status: res.status, headers: res.headers, body: res.body };
       } catch (err) {
         drop(key);

@@ -1,6 +1,7 @@
 .vac { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .vac.size-bar { height: auto; }
-.vac button { font: inherit; color: inherit; }
+.vac button { font: inherit; }
+.vac button:not(.btn, .chip) { color: inherit; }
 .vac-dim { color: var(--text-dim); }
 .vac-hint { color: var(--text-dim); font-size: 0.85em; }
 
