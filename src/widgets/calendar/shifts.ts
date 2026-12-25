@@ -99,10 +99,12 @@ export async function openShiftPainter(opts: PainterOptions) {
     message = '';
     paint();
     try {
-      const got = await api<{ days: Days }>('GET', `/api/calendar/shifts/month?${new URLSearchParams({ account: profile.account, month, tz: zone() })}`);
+      const got = await api<{ days: Days; duplicatesRemoved?: number }>('GET', `/api/calendar/shifts/month?${new URLSearchParams({ account: profile.account, month, tz: zone() })}`);
       if (mine !== loadSeq) return;
       saved = got.days;
       days = { ...got.days };
+      if (got.duplicatesRemoved) message = `Removed ${got.duplicatesRemoved} duplicate shift${got.duplicatesRemoved === 1 ? '' : 's'} from Google Calendar.`;
+      if (got.duplicatesRemoved) opts.onSaved();
     } catch (err) {
       if (mine !== loadSeq) return;
       saved = {};

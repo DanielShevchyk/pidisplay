@@ -59,7 +59,10 @@ function fakeGoogle() {
         return json({ items });
       }
       if (method === 'POST' && !id) {
-        const ev = { id: `e${++n}`, status: 'confirmed', ...JSON.parse(opts.body) };
+        const body = JSON.parse(opts.body);
+        // Like Google: a chosen id that exists (even deleted) is refused.
+        if (body.id && list.some((e) => e.id === body.id)) return json({ error: { message: 'The requested identifier already exists.' } }, 409);
+        const ev = { id: `e${++n}`, status: 'confirmed', ...body };
         // Google answers dateTime in the event's zone with an offset; good enough for these tests.
         for (const k of ['start', 'end']) if (ev[k].dateTime && !/[Z+-]\d\d:\d\d$|Z$/.test(ev[k].dateTime)) ev[k].dateTime += '-08:00';
         list.push(ev);
@@ -69,7 +72,8 @@ function fakeGoogle() {
       const i = list.findIndex((e) => e.id === id);
       if (i < 0) return json({ error: { message: 'Not Found' } }, 404);
       if (method === 'DELETE') {
-        list.splice(i, 1);
+        if (list[i].status === 'cancelled') return json({ error: { message: 'Resource has been deleted' } }, 410);
+        list[i] = { ...list[i], status: 'cancelled' };
         return new Response(null, { status: 204 });
       }
       if (method === 'PUT' || method === 'PATCH') {
@@ -223,7 +227,13 @@ test('a month of shifts saves as tagged events, re-saves only the difference, an
 
   res = await svc.saveMonth({ account: account.id, month: '2027-01', tz: ZONE, days: { '2027-01-03': 'day', '2027-01-04': 'day' } });
   assert.deepEqual([res.added, res.changed, res.removed], [0, 1, 1]);
-  assert.ok(g.events.get('dan@gmail.com').some((e) => e.summary === 'Dentist'));
+  assert.ok(g.events.get('dan@gmail.com').some((e) => e.summary === 'Dentist' && e.status === 'confirmed'));
+  const live = () => g.events.get('dan@gmail.com').filter((e) => e.status === 'confirmed' && e.extendedProperties?.private?.pidisplay === 'shift');
+  assert.equal(live().length, 2);
+  // Adding Jan 31 back reuses its fixed id (Google refuses a second event with it), so it can't double up.
+  res = await svc.saveMonth({ account: account.id, month: '2027-01', tz: ZONE, days: { '2027-01-03': 'day', '2027-01-04': 'day', '2027-01-31': 'night' } });
+  assert.deepEqual([res.added, res.changed, res.removed], [1, 0, 0]);
+  assert.equal(live().filter((e) => e.extendedProperties.private.shiftDate === '2027-01-31').length, 1);
   status = await svc.shiftsStatus();
   assert.deepEqual(status.due, []);
   assert.deepEqual(status.profiles[0].types.map((x) => x.id), ['day', 'night', 'off']);
@@ -244,4 +254,19 @@ test('sign-in refuses an expired link and a missing calendar permission', async 
   await assert.rejects(svc.callback(new URLSearchParams({ state: 'nope', code: 'x' })), /expired/);
   await assert.rejects(svc.callback(new URLSearchParams({ error: 'access_denied' })), /cancelled/);
   await assert.rejects(svc.setClient({ clientId: 'abc', clientSecret: 'x' }), /googleusercontent/);
+});
+
+test('duplicate shifts left on a day are cleaned up when the month is opened', async (t) => {
+  const { svc, signIn, g } = await setup(t);
+  const { account } = await signIn();
+  await svc.saveMonth({ account: account.id, month: '2027-01', tz: ZONE, days: { '2027-01-10': 'night' } });
+  // What the old version could leave behind: a second, random-id shift event on the same day.
+  const [orig] = g.events.get('dan@gmail.com');
+  g.events.get('dan@gmail.com').unshift({ ...orig, id: 'olddup1' });
+  const month = await svc.getMonth(account.id, '2027-01', ZONE);
+  assert.deepEqual(month.days, { '2027-01-10': 'night' });
+  assert.equal(month.duplicatesRemoved, 1);
+  const live = g.events.get('dan@gmail.com').filter((e) => e.status === 'confirmed');
+  assert.deepEqual(live.map((e) => e.id), [orig.id]);
+  assert.match(orig.id, /^pdshift[0-9a-f]{26}$/);
 });

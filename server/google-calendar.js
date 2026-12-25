@@ -56,6 +56,12 @@ function otherColor(own, id) {
   return choices[parseInt(shortHash(id).slice(0, 6), 16) % choices.length];
 }
 
+/**
+ * The fixed Google event id for one person's shift on one date (Google ids use the letters a-v and digits, so
+ * a hex hash fits), so the same day can never get two shift events.
+ */
+export const shiftId = (account, calendarId, date) => `pdshift${crypto.createHash('sha256').update(`${account}|${calendarId}|${date}`).digest('hex').slice(0, 26)}`;
+
 /** The widget's id for one calendar of one account (Google's calendar ids are email-like, so keep them out of ids). */
 export const calendarKey = (account, calendarId) => `g-${account}-${shortHash(calendarId)}`;
 
@@ -107,15 +113,20 @@ function sameShift(ev, want) {
 /**
  * What saving a month changes: existing = Google events tagged as shifts (one per date expected), desired = date ->
  * type id. Returns { add: [date], change: [{date, event}], remove: [event] }. A date with several tagged events
- * (e.g. saved twice from two screens) keeps the first and drops the rest.
+ * (e.g. saved twice from two screens) keeps one (the one with that date's fixed id, if any) and drops the rest.
  */
-export function planMonth(existing, desired, types, zone) {
+export function planMonth(existing, desired, types, zone, idFor = () => null) {
   const byDate = new Map();
   const remove = [];
   for (const ev of existing) {
     const date = ev.extendedProperties?.private?.shiftDate;
-    if (!date || byDate.has(date)) remove.push(ev);
-    else byDate.set(date, ev);
+    if (!date) remove.push(ev);
+    else if (!byDate.has(date)) byDate.set(date, ev);
+    // Keep the event with the date's own fixed id, if there is one.
+    else if (ev.id === idFor(date)) {
+      remove.push(byDate.get(date));
+      byDate.set(date, ev);
+    } else remove.push(ev);
   }
   const add = [];
   const change = [];
@@ -410,7 +421,9 @@ export function createGoogleCalendar({
     if (!res.ok) {
       if (res.status === 410 && method === 'DELETE') return null; // already gone
       const msg = out?.error?.message || `Google returned ${res.status}`;
-      throw new GoogleCalendarError(res.status === 404 ? 404 : res.status === 403 ? 403 : 502, `Google Calendar: ${msg}`);
+      const err = new GoogleCalendarError(res.status === 404 ? 404 : res.status === 403 ? 403 : 502, `Google Calendar: ${msg}`);
+      err.googleStatus = res.status;
+      throw err;
     }
     return out;
   }
@@ -652,9 +665,37 @@ export function createGoogleCalendar({
       timeMax: new Date(Date.parse(`${addDaysToKey(days.at(-1), 2)}T00:00:00Z`)).toISOString(),
       singleEvents: 'true',
       timeZone: zone,
-      privateExtendedProperty: `${SHIFT_TAG}=shift`,
     });
-    return items.filter((ev) => ev.status !== 'cancelled' && (ev.extendedProperties?.private?.shiftDate ?? '').startsWith(`${month}-`));
+    // Filtered here, not with Google's privateExtendedProperty search: that search can miss events added a
+    // moment ago, which made the painter show saved shifts as empty and add them a second time.
+    return items.filter(
+      (ev) =>
+        ev.status !== 'cancelled' &&
+        ev.extendedProperties?.private?.[SHIFT_TAG] === 'shift' &&
+        (ev.extendedProperties.private.shiftDate ?? '').startsWith(`${month}-`),
+    );
+  }
+
+  /** Removes extra shift events on one date (left by earlier saves) and returns the rest. */
+  async function dedupe(a, calendarId, events) {
+    const keep = new Map();
+    const extras = [];
+    for (const ev of events) {
+      const date = ev.extendedProperties.private.shiftDate;
+      const had = keep.get(date);
+      if (!had) keep.set(date, ev);
+      else if (ev.id === shiftId(a.id, calendarId, date)) {
+        extras.push(had);
+        keep.set(date, ev);
+      } else extras.push(ev);
+    }
+    const kept = new Set(events);
+    for (const ev of extras) {
+      await api(a.id, 'DELETE', `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(ev.id)}`);
+      kept.delete(ev);
+    }
+    if (extras.length) cache.clear();
+    return { events: [...kept], removed: extras.length };
   }
 
   async function shiftsStatus() {
@@ -699,11 +740,12 @@ export function createGoogleCalendar({
     const p = profileFor(await loadShifts(), a);
     if (!p.calendar) throw new GoogleCalendarError(400, 'Pick a calendar for the shifts first.');
     const days = {};
-    for (const ev of await shiftEvents(a, p.calendar, month, zone)) {
+    const { events, removed } = await dedupe(a, p.calendar, await shiftEvents(a, p.calendar, month, zone));
+    for (const ev of events) {
       const priv = ev.extendedProperties.private;
       days[priv.shiftDate] ??= priv.shiftType;
     }
-    return { account: a.id, month, calendar: p.calendar, days };
+    return { account: a.id, month, calendar: p.calendar, days, duplicatesRemoved: removed };
   }
 
   async function saveMonth(body) {
@@ -723,11 +765,22 @@ export function createGoogleCalendar({
       if (valid.has(date) && typeIds.has(typeId)) desired[date] = typeId;
     }
     const existing = await shiftEvents(a, p.calendar, month, zone);
-    const plan = planMonth(existing, desired, p.types, zone);
+    const idFor = (date) => shiftId(a.id, p.calendar, date);
+    const plan = planMonth(existing, desired, p.types, zone, idFor);
     const path = `/calendars/${encodeURIComponent(p.calendar)}/events`;
     const typeById = new Map(p.types.map((t) => [t.id, t]));
     // One at a time: a month is a few dozen calls, and Google rate-limits bursts per user.
-    for (const date of plan.add) await api(a.id, 'POST', path, { body: shiftEvent(typeById.get(desired[date]), date, zone) });
+    // Each date's shift has a fixed event id, so Google itself refuses a second one on the same day: if the
+    // id is taken (an earlier save, or a deleted shift), that event is updated instead.
+    for (const date of plan.add) {
+      const body = { id: idFor(date), ...shiftEvent(typeById.get(desired[date]), date, zone) };
+      try {
+        await api(a.id, 'POST', path, { body });
+      } catch (err) {
+        if (err.googleStatus !== 409) throw err;
+        await api(a.id, 'PUT', `${path}/${encodeURIComponent(body.id)}`, { body: { ...shiftEvent(typeById.get(desired[date]), date, zone), status: 'confirmed' } });
+      }
+    }
     for (const { date, event } of plan.change) {
       await api(a.id, 'PUT', `${path}/${encodeURIComponent(event.id)}`, { body: shiftEvent(typeById.get(desired[date]), date, zone) });
     }
