@@ -123,7 +123,7 @@ export async function openAccounts(onChanged: () => void) {
         icon('plus'),
         status.accounts.length ? ' Add another Google account' : ' Sign in with Google',
       ),
-      h('p', { class: 'menu-text dim' }, 'Sign-in opens Google on this screen, then comes back here. Each person signs in with their own Gmail.'),
+      h('p', { class: 'menu-text dim' }, 'Each person signs in with their own Gmail, from the laptop with .\\deploy\\calendar-google.ps1 -Add.'),
     );
   };
   paint();

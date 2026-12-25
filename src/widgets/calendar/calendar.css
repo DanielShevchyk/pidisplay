@@ -362,3 +362,4 @@
 .shift-cell { min-height: 92px; }
 .cal-editor .place-picker { width: 100%; }
 .cal-editor .picker-input { width: 100%; }
+.cal-cmd { font-family: ui-monospace, monospace; padding: 12px 16px; border-radius: 14px; background: var(--surface-2); user-select: all; }

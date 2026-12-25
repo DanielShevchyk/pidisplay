@@ -38,13 +38,20 @@ also take about 5 minutes before Google accepts it.
 
 ### 2. Sign in each person
 
-On the display: tap the **person icon** on the calendar tile, then **Sign in with Google** (or **Add another
-Google account**). Google's page opens on the screen; pick the account, and on "Google hasn't verified this
-app" tap **Advanced → Go to PiDisplay (unsafe)**. That warning is normal for your own project. Tick **both**
-calendar permissions and continue; the screen returns to the dashboard.
+From the laptop, in the pidisplay folder, once per person:
 
-Or from the laptop: `.\deploy\calendar-google.ps1 -Add` opens the same sign-in in the laptop's browser
-through an SSH tunnel. Run `.\deploy\calendar-google.ps1` alone to list who is signed in.
+```powershell
+.\deploy\calendar-google.ps1 -Add
+```
+
+It opens Google's sign-in in the laptop's browser, linked to the display through an SSH tunnel. Pick the
+account; on "Google hasn't verified this app" click **Advanced → Go to PiDisplay (unsafe)** (normal for your own
+project); tick **both** calendar permissions and continue. The account appears on the display right away. Run
+`.\deploy\calendar-google.ps1` alone to list who is signed in.
+
+Signing in on the wall display itself isn't practical: Google's page can't use the display's on-screen keyboard
+and the kiosk has no back button, so the display's **Sign in** button explains the laptop route (it only opens
+Google there for someone with a USB keyboard plugged in).
 
 In the person-icon sheet you can rename the person (the name shown on chips), choose which of their calendars
 show (only their own calendar shows at first; shared ones such as "Family" can be switched on), pick where new
