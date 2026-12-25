@@ -248,7 +248,8 @@ export function createGoogleCalendar({
 
   async function status() {
     const c = await load();
-    return { configured: Boolean(c.clientId && c.clientSecret), accounts: c.accounts.map(publicAccount) };
+    // The client ID isn't secret (it's in every sign-in link); shown so a mistyped one can be spotted.
+    return { configured: Boolean(c.clientId && c.clientSecret), clientId: c.clientId || null, accounts: c.accounts.map(publicAccount) };
   }
 
   async function setClient(body) {

@@ -36,6 +36,8 @@ if ($ClientId) {
 
 $status = Get-Status
 if (-not $status.configured) { throw 'No Google client saved yet. Run: .\deploy\calendar-google.ps1 -ClientId <your Client ID>' }
+Write-Host "Client ID on the Pi: $($status.clientId)"
+Write-Host '(If Google says "Error 401: invalid_client", this must match the Client ID in Google Cloud > Clients exactly.)'
 
 if ($Add) {
   $busy = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue

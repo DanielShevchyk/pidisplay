@@ -31,6 +31,11 @@ name hides or shows that person's events. There are two ways to add a calendar, 
    .\deploy\calendar-google.ps1 -ClientId 1234-abc.apps.googleusercontent.com   # asks for the secret
    ```
 
+If Google's page says **Error 401: invalid_client**, Google doesn't know that Client ID. Run
+`.\deploy\calendar-google.ps1` and compare the ID it prints with the one under **Clients** in Google Cloud
+(same project, client not deleted), then save the right one with `-ClientId` again. A brand-new client can
+also take about 5 minutes before Google accepts it.
+
 ### 2. Sign in each person
 
 On the display: tap the **person icon** on the calendar tile, then **Sign in with Google** (or **Add another
