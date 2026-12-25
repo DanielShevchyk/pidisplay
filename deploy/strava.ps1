@@ -48,7 +48,7 @@ if (-not $status.configured) { throw 'No Strava app saved yet. Run: .\deploy\str
 
 if (-not $status.connected -or $Reconnect) {
   $busy = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue
-  if ($busy) { throw 'Something on this laptop already uses port 8080. Close it, or use "Connect on this screen" on the display.' }
+  if ($busy) { throw 'Something on this laptop already uses port 8080. Close it, or free port 8080 and try again.' }
   Write-Host 'Opening a tunnel to the Pi and the Strava sign-in page...'
   $tunnel = Start-Process ssh -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', '-L', '8080:127.0.0.1:8080', $PiHost) -PassThru -WindowStyle Hidden
   $before = $status.connected

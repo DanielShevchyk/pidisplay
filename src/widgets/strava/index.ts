@@ -163,10 +163,13 @@ function setup(s: Snapshot): HTMLElement {
   const login = () => {
     location.href = `/api/strava/login?return=${encodeURIComponent(location.pathname + location.search)}`;
   };
+  // On the wall display, Strava's page has no on-screen keyboard (ours only works on our own pages) and the
+  // kiosk has no back button, so the laptop is the way; the button stays for someone with a USB keyboard.
+  const kiosk = new URLSearchParams(location.search).has('kiosk');
   return message(
     '🔗',
-    s.error || 'Connect your Strava account. Easiest from the laptop: .\\deploy\\strava.ps1',
-    h('button', { class: 'btn', onclick: (e: Event) => (e.stopPropagation(), login()) }, 'Connect on this screen'),
+    s.error || (kiosk ? 'Connect your Strava account from the laptop: .\\deploy\\strava.ps1' : 'Connect your Strava account. Easiest from the laptop: .\\deploy\\strava.ps1'),
+    h('button', { class: kiosk ? 'btn btn-ghost' : 'btn', onclick: (e: Event) => (e.stopPropagation(), login()) }, kiosk ? 'I have a USB keyboard: connect here' : 'Connect on this screen'),
   );
 }
 

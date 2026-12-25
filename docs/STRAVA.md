@@ -56,7 +56,7 @@ Other commands:
 .\deploy\strava.ps1 -Logout      # disconnect (also revokes the app on Strava)
 ```
 
-A tile that isn't connected also has **Connect on this screen**, which runs the same sign-in in the kiosk browser.
+On the wall display itself, Strava's page can't use the on-screen keyboard and the kiosk has no back button, so use the laptop. A tile that isn't connected still offers **I have a USB keyboard: connect here** for that case (in a normal browser it reads **Connect on this screen**).
 
 ## Rate limits and caching
 
