@@ -1,7 +1,9 @@
 import { call, onServerEvent } from '../../core/api';
 import { h } from '../../core/dom';
+import { icon } from '../../core/icons';
 import { openSheet, type SheetHandle } from '../../core/sheet';
 import { defineWidget, type Placement, type WidgetContext } from '../../core/types';
+import { robotArt } from './robot';
 import './vacuum.css';
 
 /** Mirrors GET /api/vacuum (server/vacuum.js). */
@@ -137,18 +139,17 @@ function createView(ctx: WidgetContext, repaint: () => void) {
 
     tile(placement: Placement, openControls: () => void): Node | string {
       const s = latest;
-      if (!s) return message(view.error ? '⚠️' : '🤖', view.error || 'Connecting to the robot…');
+      if (!s) return message(view.error ? 'error' : 'off', view.error || 'Connecting to the robot…');
       if (!s.configured) {
         return placement === 'bar'
           ? ''
-          : message('🤖', 'Add your Dreame account to control the robot', h('div', { class: 'vac-hint' }, 'On the laptop run .\\deploy\\vacuum.ps1'));
+          : message('off', 'Add your Dreame account to control the robot', h('div', { class: 'vac-hint' }, 'On the laptop run .\\deploy\\vacuum.ps1'));
       }
       if (!s.state) {
         if (placement === 'bar') return '';
-        const icon = s.status === 'signin' ? '🔑' : s.status === 'connecting' ? '🤖' : '⚠️';
-        return message(icon, s.problem ?? 'Connecting to the robot…', s.status === 'signin' ? h('div', { class: 'vac-hint' }, 'Fix it with .\\deploy\\vacuum.ps1 on the laptop') : undefined);
+        return message(s.status === 'connecting' ? 'off' : 'error', s.problem ?? 'Connecting to the robot…', s.status === 'signin' ? h('div', { class: 'vac-hint' }, 'Fix it with .\\deploy\\vacuum.ps1 on the laptop') : undefined);
       }
-      const st = s.state;
+      const st = s.state.error ? { ...s.state, label: s.state.error.text } : s.state;
       if (placement === 'bar') {
         return h('button', { class: 'vac-bar', onclick: openControls }, h('span', { class: `vac-dot ${st.phase}` }), `${st.label}`, battery(st));
       }
@@ -156,17 +157,22 @@ function createView(ctx: WidgetContext, repaint: () => void) {
         return h(
           'div',
           { class: 'vac-small', onclick: (e: Event) => (e.target as HTMLElement).closest('button') || openControls() },
-          h('div', { class: 'vac-small-top' }, robotIcon(st.phase), battery(st)),
-          h('div', { class: 'vac-label' }, st.label),
+          robotArt(st.phase, 'vac-small-art'),
+          h('div', { class: 'vac-small-info' }, h('div', { class: 'vac-label' }, st.label), battery(st)),
           primaryButton(st),
         );
       }
       const head = h(
         'div',
         { class: 'vac-head', onclick: openControls },
-        robotIcon(st.phase),
-        h('div', { class: 'vac-head-text' }, h('div', { class: 'vac-name' }, s.device?.name ?? 'Robot vacuum'), h('div', { class: 'vac-label' }, st.label)),
-        battery(st),
+        robotArt(st.phase, 'vac-head-art'),
+        h(
+          'div',
+          { class: 'vac-head-text' },
+          h('div', { class: 'vac-name' }, s.device?.name ?? 'Robot vacuum'),
+          h('div', { class: 'vac-label' }, st.label),
+          h('div', { class: 'vac-head-meta' }, battery(st), phasePill(st)),
+        ),
       );
       const parts: (Node | null)[] = [head, statusLine(s)];
       if (placement === 'medium') {
@@ -184,8 +190,8 @@ function createView(ctx: WidgetContext, repaint: () => void) {
     /** Everything, for the sheet. */
     controls(): Node {
       const s = latest;
-      if (!s?.state) return message('🤖', s?.problem ?? 'Waiting for the robot…');
-      const st = s.state;
+      if (!s?.state) return message('off', s?.problem ?? 'Waiting for the robot…');
+      const st = s.state.error ? { ...s.state, label: s.state.error.text } : s.state;
       const extra = [
         st.phase === 'paused' ? cmdButton('Stop', 'stop') : null,
         cmdButton('Find robot', 'locate'),
@@ -196,7 +202,12 @@ function createView(ctx: WidgetContext, repaint: () => void) {
       return h(
         'div',
         { class: 'vac-sheet' },
-        h('div', { class: 'vac-head' }, robotIcon(st.phase), h('div', { class: 'vac-head-text' }, h('div', { class: 'vac-label big' }, st.label)), battery(st)),
+        h(
+          'div',
+          { class: 'vac-head' },
+          robotArt(st.phase, 'vac-head-art'),
+          h('div', { class: 'vac-head-text' }, h('div', { class: 'vac-label big' }, st.label), h('div', { class: 'vac-head-meta' }, battery(st), phasePill(st))),
+        ),
         statusLine(s),
         h('div', { class: 'vac-buttons' }, primaryButton(st), dockButton(st)),
         s.hasMap ? mapView(s) : null,
@@ -313,14 +324,15 @@ function createView(ctx: WidgetContext, repaint: () => void) {
 function statusLine(s: Snapshot) {
   const st = s.state!;
   const bits: Node[] = [];
-  if (st.error) bits.push(h('span', { class: 'vac-error' }, `⚠ ${st.error.text}`));
+  const said = st.error?.text;
   if (st.cleanedArea !== null && (st.phase === 'cleaning' || st.phase === 'paused')) bits.push(h('span', {}, `${st.cleanedArea} m²`));
   if (st.cleaningMinutes !== null && (st.phase === 'cleaning' || st.phase === 'paused')) bits.push(h('span', {}, `${st.cleaningMinutes} min`));
   if (st.progress !== null && st.phase === 'cleaning') bits.push(h('span', {}, `${st.progress}% done`));
   const tanks = st.tanks;
-  if (tanks.clean === 'low' || tanks.clean === 'missing') bits.push(h('span', { class: 'vac-warn' }, 'Fill the clean water tank'));
-  if (tanks.dirty === 'full') bits.push(h('span', { class: 'vac-warn' }, 'Empty the dirty water tank'));
-  if (tanks.dustBag === 'missing' || tanks.dustBag === 'check') bits.push(h('span', { class: 'vac-warn' }, 'Check the dust bag'));
+  const warn = (text: string) => text !== said && bits.push(h('span', { class: 'vac-warn' }, icon('triangle-alert'), text));
+  if (tanks.clean === 'low' || tanks.clean === 'missing') warn('Fill the clean water tank');
+  if (tanks.dirty === 'full') warn('Empty the dirty water tank');
+  if (tanks.dustBag === 'missing' || tanks.dustBag === 'check') warn('Check the dust bag');
   if (s.status === 'offline') bits.push(h('span', { class: 'vac-warn' }, 'Not updating'));
   return h('div', { class: 'vac-status' }, ...bits);
 }
@@ -343,18 +355,22 @@ function partsView(st: RobotState) {
   );
 }
 
+/** Battery level as a small gauge, with a bolt while it charges. */
 function battery(st: RobotState) {
   if (st.battery === null) return h('span', {});
   const cls = st.battery <= 15 ? 'low' : st.battery <= 30 ? 'mid' : '';
-  return h('span', { class: `vac-battery ${cls}` }, `${st.charging ? '⚡' : ''}${st.battery}%`);
+  const gauge = h('span', { class: 'vac-gauge' }, h('span', { class: 'vac-gauge-fill', style: `width:${Math.max(4, st.battery)}%` }));
+  return h('span', { class: `vac-battery ${cls}` }, gauge, `${st.battery}%`, st.charging ? icon('zap', 'vac-bolt') : null);
 }
 
-function robotIcon(phase: Phase) {
-  return h('span', { class: `vac-icon ${phase}`, 'aria-hidden': 'true' }, phase === 'error' ? '⚠️' : '🤖');
+const PHASE_WORD: Record<Phase, string> = { cleaning: 'Working', paused: 'Paused', returning: 'Heading home', docked: 'Docked', idle: 'Idle', error: 'Needs help' };
+
+function phasePill(st: RobotState) {
+  return h('span', { class: `vac-pill ${st.phase}` }, h('span', { class: `vac-dot ${st.phase}` }), PHASE_WORD[st.phase]);
 }
 
-function message(icon: string, text: string, extra?: Node) {
-  return h('div', { class: 'vac-message' }, h('div', { class: 'vac-message-icon' }, icon), h('div', {}, text), extra);
+function message(phase: string, text: string, extra?: Node) {
+  return h('div', { class: 'vac-message' }, robotArt(phase, 'vac-message-art'), h('div', {}, text), extra);
 }
 
 // ---- Room map -----------------------------------------------------------

@@ -17,31 +17,57 @@
   font-size: clamp(14px, 8cqh, 22px);
   padding: 0 8px;
 }
-.vac-message-icon { font-size: min(22cqw, 30cqh); }
+.vac-message-art { width: min(46cqw, 44cqh, 220px); opacity: 0.85; }
+
+/* ---- The robot drawing ---- */
+.vac-robot { display: block; flex: none; line-height: 0; }
+.vac-robot svg { width: 100%; height: auto; display: block; overflow: visible; }
+.vac-robot-glow { fill: var(--text-dim); opacity: 0.12; transition: fill 0.4s, opacity 0.4s; }
+.vac-robot-led { fill: #8a909b; }
+.vac-robot.docked .vac-robot-glow { fill: var(--success); opacity: 0.25; }
+.vac-robot.docked .vac-robot-led { fill: var(--success); }
+.vac-robot.cleaning .vac-robot-glow, .vac-robot.returning .vac-robot-glow { fill: #6ab7ff; opacity: 0.35; }
+.vac-robot.cleaning .vac-robot-led, .vac-robot.returning .vac-robot-led { fill: #6ab7ff; }
+.vac-robot.paused .vac-robot-glow { fill: var(--warning); opacity: 0.25; }
+.vac-robot.paused .vac-robot-led { fill: var(--warning); }
+.vac-robot.error .vac-robot-glow { fill: var(--danger); opacity: 0.4; }
+.vac-robot.error .vac-robot-led { fill: var(--danger); animation: vac-blink 1s steps(2) infinite; }
+.vac-robot.off { filter: grayscale(1) brightness(0.8); }
+.vac-robot.cleaning svg, .vac-robot.returning svg { animation: vac-drive 2.4s ease-in-out infinite alternate; }
+.vac-robot.cleaning .vac-robot-lidar, .vac-robot.returning .vac-robot-lidar { animation: vac-lidar 0.9s linear infinite; }
+@keyframes vac-drive { from { transform: translate(-3%, 0) rotate(-2deg); } to { transform: translate(3%, -2%) rotate(2deg); } }
+@keyframes vac-lidar { 0% { transform: translateX(-6px); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translateX(30px); opacity: 0; } }
+@keyframes vac-blink { to { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .vac-robot svg, .vac-robot * { animation: none !important; } }
 
 /* ---- Pieces ---- */
-.vac-icon { font-size: 34px; line-height: 1; flex: none; }
-.vac-icon.cleaning { animation: vac-wobble 1.6s ease-in-out infinite alternate; }
-@keyframes vac-wobble { from { transform: translateX(-3px) rotate(-6deg); } to { transform: translateX(3px) rotate(6deg); } }
-.vac-battery { font-weight: 600; color: var(--success); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.vac-battery.mid { color: var(--warning); }
+.vac-battery { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vac-gauge { position: relative; width: 1.6em; height: 0.8em; border: 2px solid currentColor; border-radius: 4px; opacity: 0.9; }
+.vac-gauge::after { content: ''; position: absolute; right: -5px; top: 50%; width: 3px; height: 40%; transform: translateY(-50%); border-radius: 0 2px 2px 0; background: currentColor; }
+.vac-gauge-fill { position: absolute; inset: 1px auto 1px 1px; max-width: calc(100% - 2px); border-radius: 1px; background: var(--success); }
+.vac-battery.mid .vac-gauge-fill { background: var(--warning); }
+.vac-battery.low .vac-gauge-fill { background: var(--danger); }
 .vac-battery.low { color: var(--danger); }
-.vac-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vac-label.big { font-size: 24px; }
-.vac-name { color: var(--text-dim); font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vac-status { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-dim); font-size: 0.9em; min-height: 1.2em; }
-.vac-error { color: var(--danger); font-weight: 600; }
-.vac-warn { color: var(--warning); }
+.vac-battery .vac-bolt { width: 0.9em; height: 0.9em; color: var(--warning); fill: currentColor; stroke: none; }
+.vac-label { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -0.01em; }
+.vac-label.big { font-size: 26px; }
+.vac-name { color: var(--text-dim); font-size: 0.6em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vac-status { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-dim); font-size: 0.9em; }
+.vac-status:empty { display: none; }
+.vac-error { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); font-weight: 600; }
+.vac-warn { display: inline-flex; align-items: center; gap: 6px; color: var(--warning); }
 .vac-problem { color: var(--warning); font-size: 0.9em; }
-.vac-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim); }
-.vac-dot.cleaning, .vac-dot.returning { background: var(--accent); }
+.vac-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); flex: none; }
+.vac-dot.cleaning, .vac-dot.returning { background: #6ab7ff; }
 .vac-dot.docked { background: var(--success); }
 .vac-dot.error { background: var(--danger); }
 .vac-dot.paused { background: var(--warning); }
+.vac-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-dim); font-size: 0.8em; font-weight: 600; white-space: nowrap; }
 
-.vac-head { display: flex; align-items: center; gap: 12px; min-width: 0; cursor: pointer; }
-.vac-head-text { flex: 1 1 auto; min-width: 0; font-size: clamp(16px, 7cqh, 26px); }
-.vac-head .vac-battery { font-size: clamp(16px, 7cqh, 26px); }
+.vac-head { display: flex; align-items: center; gap: clamp(10px, 3cqw, 22px); min-width: 0; cursor: pointer; }
+.vac-head-art { width: clamp(84px, 30cqw, 170px); }
+.vac-head-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: clamp(18px, 7cqh, 30px); }
+.vac-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: clamp(14px, 0.62em, 18px); }
 .vac-buttons { display: flex; gap: 10px; }
 .vac-buttons > .btn { flex: 1 1 0; padding: 0 10px; }
 .vac-buttons.wrap { flex-wrap: wrap; }
@@ -56,17 +82,19 @@
 .vac-bar { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; white-space: nowrap; }
 
 /* ---- Small ---- */
-.vac-small { height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; cursor: pointer; }
-.vac-small-top { display: flex; justify-content: space-between; align-items: center; font-size: clamp(14px, 11cqh, 22px); }
-.vac-small .vac-label { text-align: center; font-size: clamp(14px, 11cqh, 22px); }
+.vac-small { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; min-height: 0; }
+.vac-small-art { flex: 1 1 auto; min-height: 0; width: 62%; display: flex; align-items: center; }
+.vac-small-art svg { max-height: 100%; }
+.vac-small-info { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: clamp(14px, 9cqh, 20px); max-width: 100%; }
+.vac-small .vac-label { min-width: 0; }
 .vac-small .btn { width: 100%; min-height: 48px; }
 
 /* ---- Wide ---- */
 .vac-wide { height: 100%; display: flex; gap: 14px; align-items: center; }
 .vac-wide-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.vac-wide .vac-head-text, .vac-wide .vac-head .vac-battery { font-size: clamp(16px, 13cqh, 26px); }
-.vac-wide .vac-icon { font-size: clamp(28px, 22cqh, 44px); }
-.vac-wide-buttons { display: flex; flex-direction: column; gap: 8px; flex: 0 0 34%; }
+.vac-wide .vac-head-art { width: 38%; max-width: 190px; }
+.vac-wide .vac-head-text { font-size: clamp(18px, 13cqh, 30px); }
+.vac-wide-buttons { display: flex; flex-direction: column; gap: 8px; flex: 0 0 30%; }
 .vac-wide-buttons .btn { min-height: 48px; }
 
 /* ---- Tall, large and bigger ---- */
@@ -102,3 +130,11 @@
 .vac-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .vac-part { display: flex; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
 .vac-part.low b { color: var(--danger); }
+
+/* Tall tiles: robot on top, centered. */
+.size-tall .vac-head { flex-direction: column; text-align: center; gap: 6px; }
+.size-tall .vac-head-art { width: 62%; }
+.size-tall .vac-head-text { align-items: center; width: 100%; }
+.size-tall .vac-head .vac-label { white-space: normal; line-height: 1.15; }
+.vac-robot.error ~ .vac-head-text .vac-label, .vac-head-text .vac-label.error { color: var(--danger); }
+.size-tall .vac-head-meta { justify-content: center; }
