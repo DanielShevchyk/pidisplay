@@ -202,6 +202,17 @@ test('a new robot problem rings the bell once', async () => {
   assert.equal(notes[0].title, 'L40 Ultra: Empty the dirty water tank');
 });
 
+test('an empty clean tank or a full dirty tank shows on the tile and rings once', async () => {
+  const { vac, cloud, notes } = setup();
+  await vac.reload();
+  assert.deepEqual(vac.snapshot().state.tanks, { clean: 'ok', dirty: 'ok', dustBag: 'ok', detergent: null });
+  Object.assign(cloud.table, { '27.1': 2, '27.2': 1 });
+  await vac.refresh();
+  await vac.refresh();
+  assert.deepEqual(vac.snapshot().state.tanks, { clean: 'low', dirty: 'full', dustBag: 'ok', detergent: null });
+  assert.deepEqual(notes.map((n) => n.title), ['L40 Ultra: The clean water tank is empty', 'L40 Ultra: The dirty water tank is full (or out)']);
+});
+
 test('a wrong password shows as a sign-in problem', async () => {
   const { vac } = setup({ authFail: true });
   const s = await vac.reload();

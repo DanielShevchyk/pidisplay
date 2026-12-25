@@ -35,8 +35,9 @@ const P = {
   progress: [4, 63],
   cleanTank: [27, 1],
   dirtyTank: [27, 2],
-  // Read less often:
   dustBag: [27, 3],
+  detergent: [27, 4],
+  // Read less often:
   mainBrush: [9, 2],
   sideBrush: [10, 2],
   filter: [11, 1],
@@ -44,8 +45,8 @@ const P = {
   mopPad: [18, 1],
   mapList: [6, 8],
 };
-const CORE = ['state', 'error', 'battery', 'charging', 'status', 'cleaningTime', 'cleanedArea', 'suction', 'water', 'task', 'mode', 'washBase', 'progress', 'cleanTank', 'dirtyTank'];
-const EXTRA = ['dustBag', 'mainBrush', 'sideBrush', 'filter', 'sensors', 'mopPad', 'mapList'];
+const CORE = ['state', 'error', 'battery', 'charging', 'status', 'cleaningTime', 'cleanedArea', 'suction', 'water', 'task', 'mode', 'washBase', 'progress', 'cleanTank', 'dirtyTank', 'dustBag', 'detergent'];
+const EXTRA = ['mainBrush', 'sideBrush', 'filter', 'sensors', 'mopPad', 'mapList'];
 
 const A = {
   start: [2, 1],
@@ -76,6 +77,17 @@ const RETURNING_STATES = new Set([5, 10, 17, 18, 28, 31, 118, 121]);
 const DOCKED_STATES = new Set([6, 13, 24, 8, 9, 22, 30, 32, 33, 34, 35, 103, 104]);
 const PAUSED_TASKS = new Set([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 23, 24, 31, 32, 33, 35, 42, 44]);
 const CLEANING_STATUSES = new Set([2, 4, 5, 18, 19, 20, 21, 22, 23, 24, 25]);
+
+/** Station supplies that need a person, as the bell and the tile word them. */
+export function stationNeeds(tanks) {
+  const out = [];
+  if (tanks.clean === 'low') out.push({ key: 'clean', text: 'The clean water tank is empty' });
+  if (tanks.clean === 'missing') out.push({ key: 'clean', text: 'The clean water tank is out' });
+  if (tanks.dirty === 'full') out.push({ key: 'dirty', text: 'The dirty water tank is full (or out)' });
+  if (tanks.dustBag === 'missing' || tanks.dustBag === 'check') out.push({ key: 'dustBag', text: 'Check the dust bag' });
+  if (tanks.detergent === 'low') out.push({ key: 'detergent', text: 'Detergent is low' });
+  return out;
+}
 
 /** Error codes (property 2.2) worth explaining; others show as "Error N". */
 const ERRORS = {
@@ -184,6 +196,7 @@ export function describe(props) {
       clean: num(props.cleanTank) === null ? null : ['ok', 'missing', 'low', 'checking'][num(props.cleanTank)] ?? null,
       dirty: num(props.dirtyTank) === null ? null : ['ok', 'full'][num(props.dirtyTank)] ?? null,
       dustBag: num(props.dustBag) === null ? null : ['ok', 'missing', 'check'][num(props.dustBag)] ?? null,
+      detergent: num(props.detergent) === null ? null : ['ok', 'off', 'low'][num(props.detergent)] ?? null,
     },
     parts: {
       mainBrush: pct(props.mainBrush),
@@ -354,9 +367,19 @@ export function createVacuum({
     status = 'ok';
     problem = null;
     const after = describe(props);
+    let rang = false;
     if (before && after.error && after.error.code !== before.error?.code && now() - lastError > 60_000) {
       lastError = now();
+      rang = true;
       notify({ title: `${device.name}: ${after.error.text}`, body: 'Check the robot or the Dreamehome app.', level: 'warning' });
+    }
+    // Ring once when a tank runs empty or fills up (not for what was already so when we started).
+    if (before && !rang) {
+      const had = new Set(stationNeeds(before.tanks).map((n) => n.key));
+      for (const need of stationNeeds(after.tanks)) {
+        if (had.has(need.key)) continue;
+        notify({ title: `${device.name}: ${need.text}`, body: 'At the base station.', level: 'warning' });
+      }
     }
     if (fresh.mapList !== undefined && fresh.mapList !== mapListValue) {
       mapListValue = fresh.mapList;

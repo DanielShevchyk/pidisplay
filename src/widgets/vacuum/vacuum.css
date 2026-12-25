@@ -138,3 +138,13 @@
 .size-tall .vac-head .vac-label { white-space: normal; line-height: 1.15; }
 .vac-robot.error ~ .vac-head-text .vac-label, .vac-head-text .vac-label.error { color: var(--danger); }
 .size-tall .vac-head-meta { justify-content: center; }
+
+/* ---- Station tanks ---- */
+.vac-tanks { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.vac-tank { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 14px; background: color-mix(in srgb, var(--text) 7%, transparent); border: 1px solid transparent; }
+.vac-tank-name { color: var(--text-dim); font-size: 13px; font-weight: 600; }
+.vac-tank b { font-size: 17px; }
+.vac-tank.ok b { color: var(--success); }
+.vac-tank.dim b { color: var(--text-dim); }
+.vac-tank.bad { border-color: color-mix(in srgb, var(--warning) 60%, transparent); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+.vac-tank.bad b { color: var(--warning); }

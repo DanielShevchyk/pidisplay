@@ -20,7 +20,7 @@ interface RobotState {
   progress: number | null;
   suction: number | null;
   mode: number | null;
-  tanks: { clean: string | null; dirty: string | null; dustBag: string | null };
+  tanks: { clean: string | null; dirty: string | null; dustBag: string | null; detergent: string | null };
   parts: { mainBrush: number | null; sideBrush: number | null; filter: number | null; mopPads: number | null; sensors: number | null };
 }
 
@@ -151,14 +151,27 @@ function createView(ctx: WidgetContext, repaint: () => void) {
       }
       const st = s.state.error ? { ...s.state, label: s.state.error.text } : s.state;
       if (placement === 'bar') {
-        return h('button', { class: 'vac-bar', onclick: openControls }, h('span', { class: `vac-dot ${st.phase}` }), `${st.label}`, battery(st));
+        const need = stationNeeds(st.tanks)[0];
+        return h(
+          'button',
+          { class: 'vac-bar', onclick: openControls },
+          h('span', { class: `vac-dot ${st.phase}` }),
+          need ? h('span', { class: 'vac-warn' }, icon('triangle-alert'), need) : `${st.label}`,
+          battery(st),
+        );
       }
       if (placement === 'small') {
         return h(
           'div',
           { class: 'vac-small', onclick: (e: Event) => (e.target as HTMLElement).closest('button') || openControls() },
           robotArt(st.phase, 'vac-small-art'),
-          h('div', { class: 'vac-small-info' }, h('div', { class: 'vac-label' }, st.label), battery(st)),
+          h(
+            'div',
+            { class: 'vac-small-info' },
+            stationNeeds(st.tanks).length ? h('span', { class: 'vac-warn', title: stationNeeds(st.tanks).join(', ') }, icon('triangle-alert')) : null,
+            h('div', { class: 'vac-label' }, stationNeeds(st.tanks)[0] ?? st.label),
+            battery(st),
+          ),
           primaryButton(st),
         );
       }
@@ -179,10 +192,10 @@ function createView(ctx: WidgetContext, repaint: () => void) {
         return h('div', { class: 'vac-wide' }, h('div', { class: 'vac-wide-main' }, ...parts), h('div', { class: 'vac-wide-buttons' }, primaryButton(st), dockButton(st)));
       }
       parts.push(h('div', { class: 'vac-buttons' }, primaryButton(st), dockButton(st), h('button', { class: 'btn', onclick: openControls }, 'More')));
-      if (placement === 'tall') parts.push(roomsPicker(s, false));
-      else if (placement === 'large') parts.push(roomsPicker(s, false), settings(s));
+      if (placement === 'tall') parts.push(stationView(st), roomsPicker(s, false));
+      else if (placement === 'large') parts.push(stationView(st), roomsPicker(s, false), settings(s));
       else {
-        parts.push(h('div', { class: 'vac-split' }, s.hasMap ? mapView(s) : null, h('div', { class: 'vac-split-side' }, roomsPicker(s, false), settings(s))));
+        parts.push(h('div', { class: 'vac-split' }, s.hasMap ? mapView(s) : null, h('div', { class: 'vac-split-side' }, stationView(st), roomsPicker(s, false), settings(s))));
       }
       return h('div', { class: 'vac-full' }, ...parts);
     },
@@ -213,7 +226,8 @@ function createView(ctx: WidgetContext, repaint: () => void) {
         s.hasMap ? mapView(s) : null,
         roomsPicker(s, true),
         settings(s),
-        h('div', { class: 'vac-section' }, h('div', { class: 'vac-section-title' }, 'Station'), h('div', { class: 'vac-buttons wrap' }, ...extra)),
+        stationView(st),
+        h('div', { class: 'vac-buttons wrap' }, ...extra),
         partsView(st),
         s.problem ? h('div', { class: 'vac-problem' }, s.problem) : null,
       );
@@ -329,12 +343,45 @@ function statusLine(s: Snapshot) {
   if (st.cleaningMinutes !== null && (st.phase === 'cleaning' || st.phase === 'paused')) bits.push(h('span', {}, `${st.cleaningMinutes} min`));
   if (st.progress !== null && st.phase === 'cleaning') bits.push(h('span', {}, `${st.progress}% done`));
   const tanks = st.tanks;
-  const warn = (text: string) => text !== said && bits.push(h('span', { class: 'vac-warn' }, icon('triangle-alert'), text));
-  if (tanks.clean === 'low' || tanks.clean === 'missing') warn('Fill the clean water tank');
-  if (tanks.dirty === 'full') warn('Empty the dirty water tank');
-  if (tanks.dustBag === 'missing' || tanks.dustBag === 'check') warn('Check the dust bag');
+  for (const text of stationNeeds(tanks)) if (text !== said) bits.push(h('span', { class: 'vac-warn' }, icon('triangle-alert'), text));
   if (s.status === 'offline') bits.push(h('span', { class: 'vac-warn' }, 'Not updating'));
   return h('div', { class: 'vac-status' }, ...bits);
+}
+
+/** What needs topping up or emptying at the station, worded for the tile. */
+function stationNeeds(t: RobotState['tanks']): string[] {
+  const out: string[] = [];
+  if (t.clean === 'low') out.push('Clean water is empty');
+  if (t.clean === 'missing') out.push('Clean water tank is out');
+  if (t.dirty === 'full') out.push('Dirty water is full');
+  if (t.dustBag === 'missing' || t.dustBag === 'check') out.push('Check the dust bag');
+  if (t.detergent === 'low') out.push('Detergent is low');
+  return out;
+}
+
+const TANK_WORDS: Record<string, Record<string, [string, string]>> = {
+  clean: { ok: ['OK', 'ok'], low: ['Empty', 'bad'], missing: ['Out', 'bad'], checking: ['Checking', 'dim'] },
+  dirty: { ok: ['OK', 'ok'], full: ['Full', 'bad'] },
+  dustBag: { ok: ['OK', 'ok'], missing: ['Missing', 'bad'], check: ['Check', 'bad'] },
+  detergent: { ok: ['OK', 'ok'], low: ['Low', 'bad'] },
+};
+
+/** The base station's tanks at a glance: clean water, dirty water, dust bag, detergent. */
+function stationView(st: RobotState) {
+  const items: [keyof RobotState['tanks'], string][] = [
+    ['clean', 'Clean water'],
+    ['dirty', 'Dirty water'],
+    ['dustBag', 'Dust bag'],
+    ['detergent', 'Detergent'],
+  ];
+  const cells = items
+    .filter(([key]) => st.tanks[key] && TANK_WORDS[key][st.tanks[key]!])
+    .map(([key, name]) => {
+      const [word, tone] = TANK_WORDS[key][st.tanks[key]!];
+      return h('div', { class: `vac-tank ${tone}` }, h('span', { class: 'vac-tank-name' }, name), h('b', {}, word));
+    });
+  if (!cells.length) return null;
+  return h('div', { class: 'vac-section' }, h('div', { class: 'vac-section-title' }, 'Station'), h('div', { class: 'vac-tanks' }, ...cells));
 }
 
 function partsView(st: RobotState) {
