@@ -67,15 +67,23 @@ export async function openShiftPainter(opts: PainterOptions) {
     return;
   }
 
-  let profile: ShiftProfile = people.find((p) => p.account === opts.account) ?? people.find((p) => p.enabled) ?? people[0];
+  const lastAccount = localStorage.getItem(LAST_ACCOUNT);
+  let profile: ShiftProfile =
+    people.find((p) => p.account === opts.account) ??
+    people.find((p) => p.account === lastAccount) ??
+    people.find((p) => p.enabled) ??
+    people[0];
   let month = opts.month ?? shiftMonth(monthKey(new Date()), 1);
   let saved: Days = {};
   let days: Days = {};
-  let brush: string = profile.types[0]?.id ?? ERASE;
+  let brush = defaultBrush(profile);
   let loading = true;
   let busy = false;
   let message = '';
-  let mode: 'paint' | 'pattern' | 'confirm' | 'setup' = profile.enabled ? 'paint' : 'setup';
+  // Straight to painting with the starting Day / Night buttons; "Shift buttons" changes them later.
+  let mode: 'paint' | 'pattern' | 'setup' = 'paint';
+  let saveTimer = 0;
+  let saving: Promise<void> | null = null;
   let loadSeq = 0;
 
   const root = h('div', { class: 'shift-painter' });
@@ -105,8 +113,8 @@ export async function openShiftPainter(opts: PainterOptions) {
     paint();
   };
 
-  const goMonth = (n: number) => {
-    if (dirty() && !confirm('Leave this month without saving?')) return;
+  const goMonth = async (n: number) => {
+    await flush();
     month = shiftMonth(month, n);
     void load();
   };
@@ -121,7 +129,7 @@ export async function openShiftPainter(opts: PainterOptions) {
   const cellAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-date]');
   const onDown = (e: PointerEvent) => {
     const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-date]');
-    if (!cell || loading || busy) return;
+    if (!cell || loading) return;
     e.preventDefault();
     const date = cell.dataset.date!;
     dragValue = brush !== ERASE && days[date] === brush ? ERASE : brush;
@@ -141,6 +149,7 @@ export async function openShiftPainter(opts: PainterOptions) {
     if (dragValue === null) return;
     dragValue = null;
     paint();
+    scheduleSave();
   };
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
@@ -225,7 +234,10 @@ export async function openShiftPainter(opts: PainterOptions) {
         if (id) next[key] = id;
       }
       if (!Object.keys(next).length) message = `Nothing to copy: ${monthLabel(shiftMonth(month, -1))} has no saved shifts.`;
-      else days = next;
+      else {
+        days = next;
+        scheduleSave();
+      }
     } catch (err) {
       message = err instanceof Error ? err.message : String(err);
     }
@@ -247,6 +259,7 @@ export async function openShiftPainter(opts: PainterOptions) {
     days = next;
     mode = 'paint';
     paint();
+    scheduleSave();
   };
 
   const stepper = (label: string, get: () => number, set: (n: number) => void, min: number, max: number) =>
@@ -261,38 +274,51 @@ export async function openShiftPainter(opts: PainterOptions) {
 
   // ---- Saving -------------------------------------------------------------------------------------------------
 
-  const diff = () => {
-    let add = 0;
-    let change = 0;
-    let remove = 0;
-    for (const key of new Set([...Object.keys(days), ...Object.keys(saved)])) {
-      if (days[key] && !saved[key]) add++;
-      else if (!days[key] && saved[key]) remove++;
-      else if (days[key] !== saved[key]) change++;
-    }
-    return { add, change, remove };
+  /** Saves by itself a moment after the last tap, so there is no Save step; one call per batch of taps. */
+  const scheduleSave = () => {
+    clearTimeout(saveTimer);
+    if (!dirty()) return;
+    message = 'Saving…';
+    saveTimer = window.setTimeout(() => void save(), 1200);
+    paint();
   };
 
   const save = async () => {
-    busy = true;
-    paint();
-    try {
-      const res = await api<{ added: number; changed: number; removed: number }>('POST', '/api/calendar/shifts/month', {
-        account: profile.account,
-        month,
-        tz: zone(),
-        days,
-      });
-      saved = { ...days };
-      message = `Saved to Google Calendar: ${res.added} added, ${res.changed} changed, ${res.removed} removed.`;
-      mode = 'paint';
-      opts.onSaved();
-    } catch (err) {
-      message = err instanceof Error ? err.message : String(err);
-      mode = 'paint';
+    clearTimeout(saveTimer);
+    if (saving) {
+      await saving;
+      if (dirty()) return save();
+      return;
     }
-    busy = false;
+    if (!dirty()) return;
+    const snapshot = { ...days };
+    const who = profile;
+    const which = month;
+    saving = (async () => {
+      try {
+        await api('POST', '/api/calendar/shifts/month', { account: who.account, month: which, tz: zone(), days: snapshot });
+        // The first save switches on the monthly reminder for this person.
+        if (!who.enabled) {
+          await api('PUT', '/api/calendar/shifts/profile', { account: who.account, enabled: true }).catch(() => {});
+          who.enabled = true;
+        }
+        if (who === profile && which === month) saved = snapshot;
+        message = `Saved to ${who.name}'s Google Calendar`;
+        opts.onSaved();
+      } catch (err) {
+        message = `Not saved: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    })();
+    await saving;
+    saving = null;
     paint();
+    if (who === profile && which === month && dirty()) scheduleSave();
+  };
+
+  /** Finish any waiting save before leaving this month or person. */
+  const flush = async () => {
+    if (saving) await saving;
+    if (dirty()) await save();
   };
 
   // ---- Setup: shift buttons, which calendar, reminder day -------------------------------------------
@@ -408,12 +434,14 @@ export async function openShiftPainter(opts: PainterOptions) {
               'button',
               {
                 class: `chip${p.account === profile.account ? ' active' : ''}`,
-                onclick: () => {
-                  if (p.account === profile.account || (dirty() && !confirm('Leave this month without saving?'))) return;
+                onclick: async () => {
+                  if (p.account === profile.account) return;
+                  await flush();
                   profile = p;
-                  brush = p.types[0]?.id ?? ERASE;
-                  mode = p.enabled ? 'paint' : 'setup';
-                  if (mode === 'setup') startSetup();
+                  localStorage.setItem(LAST_ACCOUNT, p.account);
+                  brush = defaultBrush(p);
+                  mode = 'paint';
+                  draft = [];
                   void load();
                 },
               },
@@ -467,7 +495,7 @@ export async function openShiftPainter(opts: PainterOptions) {
           'div',
           { class: 'menu-actions' },
           h('span', { class: 'spacer' }),
-          profile.enabled && h('button', { class: 'btn', onclick: () => ((mode = 'paint'), (draft = []), paint()) }, 'Cancel'),
+          h('button', { class: 'btn', onclick: () => ((mode = 'paint'), (draft = []), paint()) }, 'Cancel'),
           h('button', { class: 'btn btn-primary', disabled: busy, onclick: saveSetup }, busy ? 'Saving…' : 'Save shift buttons'),
         ),
       );
@@ -491,18 +519,38 @@ export async function openShiftPainter(opts: PainterOptions) {
       grid,
     );
 
+    const pick = (t: ShiftType) => {
+      brush = t.id;
+      localStorage.setItem(`${LAST_BRUSH}${profile.account}`, t.id);
+      paint();
+    };
+    // The first two buttons (Day and Night to start with) are the big mode switch; any others sit below.
+    const [main, rest] = [profile.types.slice(0, 2), profile.types.slice(2)];
     const brushes = h(
       'div',
       { class: 'shift-brushes' },
-      ...profile.types.map((t) =>
+      h('div', { class: 'shift-mode-label' }, 'Mode'),
+      h(
+        'div',
+        { class: 'shift-modes' },
+        ...main.map((t) =>
+          h(
+            'button',
+            { class: `shift-mode${brush === t.id ? ' active' : ''}`, style: `--c: ${t.color}`, onclick: () => pick(t) },
+            h('b', {}, t.label.replace(/ shift$/i, '')),
+            h('small', {}, typeTime(t)),
+          ),
+        ),
+      ),
+      h('div', { class: 'shift-hint' }, 'Tap the days worked. Tap again to clear. Saves by itself.'),
+      ...rest.map((t) =>
         h(
           'button',
-          { class: `shift-brush${brush === t.id ? ' active' : ''}`, style: `--c: ${t.color}`, onclick: () => ((brush = t.id), paint()) },
+          { class: `shift-brush${brush === t.id ? ' active' : ''}`, style: `--c: ${t.color}`, onclick: () => pick(t) },
           h('span', { class: 'shift-brush-tag' }, t.short),
           h('span', { class: 'shift-brush-text' }, h('b', {}, t.label), h('small', {}, typeTime(t))),
         ),
       ),
-      h('button', { class: `shift-brush erase${brush === ERASE ? ' active' : ''}`, onclick: () => ((brush = ERASE), paint()) }, h('span', { class: 'shift-brush-tag' }, icon('x')), h('span', { class: 'shift-brush-text' }, h('b', {}, 'Clear'), h('small', {}, 'Tap days to empty'))),
     );
     side.push(brushes);
 
@@ -525,23 +573,6 @@ export async function openShiftPainter(opts: PainterOptions) {
           ),
         ),
       );
-    } else if (mode === 'confirm') {
-      const d = diff();
-      side.push(
-        h(
-          'div',
-          { class: 'shift-pattern' },
-          h('div', { class: 'menu-text' }, `Save ${monthLabel(month)} to ${profile.calendars.find((c) => c.id === profile.calendar)?.summary ?? 'Google Calendar'}?`),
-          h('div', { class: 'menu-text dim' }, [d.add && `${d.add} new`, d.change && `${d.change} changed`, d.remove && `${d.remove} removed`].filter(Boolean).join(', ') || 'Nothing changed.'),
-          h(
-            'div',
-            { class: 'menu-actions' },
-            h('span', { class: 'spacer' }),
-            h('button', { class: 'btn', onclick: () => ((mode = 'paint'), paint()) }, 'Back'),
-            h('button', { class: 'btn btn-primary', disabled: busy, onclick: save }, busy ? 'Saving…' : 'Save'),
-          ),
-        ),
-      );
     } else {
       side.push(
         message && h('p', { class: 'menu-text dim shift-message' }, message),
@@ -550,10 +581,13 @@ export async function openShiftPainter(opts: PainterOptions) {
           { class: 'menu-actions' },
           h('button', { class: 'btn', disabled: loading || busy, onclick: repeatLastWeeks }, icon('refresh-cw'), ' Repeat last 4 weeks'),
           h('button', { class: 'btn', disabled: loading || brush === ERASE, onclick: () => ((mode = 'pattern'), paint()) }, 'Fill rotation'),
-          h('button', { class: 'btn', disabled: loading || !Object.keys(days).length, onclick: () => ((days = {}), paint()) }, 'Clear month'),
+          h(
+            'button',
+            { class: 'btn', disabled: loading || !Object.keys(days).length, onclick: () => (confirm(`Clear every shift in ${monthLabel(month)}?`) ? ((days = {}), paint(), scheduleSave()) : null) },
+            'Clear month',
+          ),
           h('span', { class: 'spacer' }),
-          h('button', { class: 'btn', onclick: () => (dirty() && !confirm('Close without saving?') ? null : sheet.close()) }, 'Close'),
-          h('button', { class: 'btn btn-primary', disabled: loading || busy || !dirty(), onclick: () => ((mode = 'confirm'), paint()) }, 'Save month'),
+          h('button', { class: 'btn btn-primary', onclick: async () => (await flush(), sheet.close()) }, 'Done'),
         ),
       );
     }
@@ -562,8 +596,17 @@ export async function openShiftPainter(opts: PainterOptions) {
     root.replaceChildren(...clean(parts));
   };
 
-  if (mode === 'setup') startSetup();
   await load();
+}
+
+const LAST_ACCOUNT = 'pidisplay.shifts.account';
+const LAST_BRUSH = 'pidisplay.shifts.brush.';
+
+/** The mode used last time for this person; Night the first time, since that is the usual 7 PM to 7 AM. */
+function defaultBrush(p: ShiftProfile): string {
+  const last = localStorage.getItem(`${LAST_BRUSH}${p.account}`);
+  if (last && p.types.some((t) => t.id === last)) return last;
+  return (p.types.find((t) => t.id === 'night') ?? p.types[0])?.id ?? ERASE;
 }
 
 type Part = Node | string | false | null | undefined | 0;

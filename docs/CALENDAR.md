@@ -72,18 +72,16 @@ events go, reload their calendar list, or remove the account. Tokens stay only o
 Made for a schedule that's known about two weeks before the month starts (Ansos and similar hospital
 scheduling systems have no calendar export, so this is the fast way to type it in).
 
-1. Tap the **clock-calendar icon** on the calendar tile (or the "Enter January shifts" banner) and pick the person.
-2. The first time, set up their **shift buttons**: name, the letter shown on the day, start and end time (an end
-   before the start means it ends the next morning, like a 7p–7a night), or all day (for requests or PTO), a
-   color, and an optional unit or hospital. It starts with Day 7a–7p, Night 7p–7a and Off request. Also pick
-   which calendar the shifts go to and the reminder day.
-3. It opens on next month. Tap a shift button, then **tap or drag across the days** worked. Tapping a day that
-   already has that shift clears it; **Clear** clears any day. The top shows the count and hours, to check
-   against the schedule.
-4. Shortcuts: **Repeat last 4 weeks** copies the previous four weeks weekday for weekday (for repeating
-   rotations), and **Fill rotation** paints a pattern such as 3 on / 4 off from a chosen day.
-5. **Save month** shows what will be added, changed and removed, then writes ordinary Google Calendar events
-   such as "Day shift" 7:00–19:00. Opening the same month later shows them again, so a swap is one tap and a save.
+1. Tap the **clock-calendar icon** on the calendar tile (or the "Enter January shifts" banner). It opens on
+   next month, for the person who used it last.
+2. Pick the mode, **Day** (7a–7p) or **Night** (7p–7a; the default the first time), then **tap each day
+   worked**. Tap a day again to clear it, or tap it in the other mode to switch it. Dragging across days works
+   too. There's no Save button: the shifts save to that person's Google Calendar a moment after the last tap.
+   Tap **Done** when finished. The top shows the count and hours, to check against the schedule.
+3. Extras: **Repeat last 4 weeks** copies the previous four weeks weekday for weekday, **Fill rotation** paints
+   a pattern such as 3 on / 4 off, and **Shift buttons** changes the times, names and colors, adds others (an
+   end before the start means the next morning; all day suits requests or PTO), picks which calendar the
+   shifts go to and the reminder day.
 
 The painter only ever changes events it made itself (they carry a hidden tag), never anything else on that
 calendar. On the reminder day (the 15th unless changed), the bell gets an "Enter February shifts" notification
