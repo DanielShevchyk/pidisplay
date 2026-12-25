@@ -13,6 +13,7 @@ import { createNews, NewsError } from './news.js';
 import { createSnow, SnowError } from './snow.js';
 import { createSystem } from './system.js';
 import { createCalendar, CalendarError } from './calendar.js';
+import { createGoogleCalendar, GoogleCalendarError } from './google-calendar.js';
 import { createKiosk } from './kiosk.js';
 import { createNetwork, NetworkError } from './network.js';
 import { createTimers, TimersError } from './timers.js';
@@ -153,6 +154,8 @@ export function createServer({
   vacuum = undefined,
   strava = undefined,
   stravaAutoStart = true,
+  googleCalendar = undefined,
+  googleCalendarAutoStart = true,
   // Stand-in for the Dreame cloud (tests and demo screenshots).
   vacuumCloudFactory = undefined,
   startSleep = false,
@@ -186,7 +189,16 @@ export function createServer({
   const news = createNews({ fetchImpl });
   const snow = createSnow({ fetchImpl });
   // Secret iCal feed URLs, edited by hand on the Pi; see docs/CALENDAR.md.
-  const calendar = createCalendar({ configFile: path.join(dataDir, 'calendars.json'), fetchImpl });
+  // Google accounts signed in for reading and writing (tokens in google-calendar.json, mode 600); see docs/CALENDAR.md.
+  googleCalendar ??= createGoogleCalendar({
+    configFile: path.join(dataDir, 'google-calendar.json'),
+    shiftsFile: path.join(dataDir, 'calendar-shifts.json'),
+    redirectUri: `http://127.0.0.1:${Number(process.env.PORT) || 8080}/api/google/callback`,
+    fetchImpl,
+    notify: (n) => void addNotification({ ...n, source: 'Calendar' }).catch(() => {}),
+  });
+  if (googleCalendarAutoStart) googleCalendar.start();
+  const calendar = createCalendar({ configFile: path.join(dataDir, 'calendars.json'), fetchImpl, google: googleCalendar });
   // Spotify tokens, plus librespot's cache, which holds its login once it has been linked.
   // The LG TV's address and pairing key, so music can be started on it; see docs/SPOTIFY.md.
   tv ??= createLgTv({ configFile: path.join(dataDir, 'lgtv.json'), fetchImpl });
@@ -755,6 +767,38 @@ export function createServer({
       }
     }
 
+    if (resource === 'google') {
+      try {
+        return await handleGoogle(req, res, url, parts, key);
+      } catch (err) {
+        if (err instanceof GoogleCalendarError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+
+    if (resource === 'calendar' && key) {
+      try {
+        const body = req.method === 'GET' ? null : await readBody(req);
+        const action = parts[2];
+        let result;
+        if (key === 'events' && req.method === 'POST') result = await googleCalendar.createEvent(body);
+        else if (key === 'events' && req.method === 'PATCH') result = await googleCalendar.updateEvent(body);
+        else if (key === 'events' && req.method === 'DELETE') result = await googleCalendar.deleteEvent(body);
+        else if (key === 'shifts' && !action && req.method === 'GET') result = await googleCalendar.shiftsStatus();
+        else if (key === 'shifts' && action === 'profile' && req.method === 'PUT') result = await googleCalendar.saveProfile(body);
+        else if (key === 'shifts' && action === 'month' && req.method === 'GET') {
+          const q = url.searchParams;
+          result = await googleCalendar.getMonth(q.get('account'), q.get('month'), q.get('tz'));
+        } else if (key === 'shifts' && action === 'month' && req.method === 'POST') result = await googleCalendar.saveMonth(body);
+        else throw new HttpError(404, 'Not found');
+        if (key === 'events' || action === 'month') broadcast('calendar', { changed: true });
+        return send(res, 200, result);
+      } catch (err) {
+        if (err instanceof GoogleCalendarError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+
     if (resource === 'calendar' && !key && req.method === 'GET') {
       try {
         const q = url.searchParams;
@@ -814,6 +858,33 @@ export function createServer({
     const body = req.method === 'GET' ? null : await readBody(req);
     const result = await spotify.handle(req.method, parts, body, url.searchParams);
     if (key === 'client' || key === 'logout' || key === 'preferred' || key === 'account') broadcast('spotify', { connected: Boolean(result.connected) });
+    return send(res, 200, result);
+  }
+
+  async function handleGoogle(req, res, url, parts, key) {
+    // Sign-in runs in a browser tab: on the display itself, or on the laptop through an SSH tunnel.
+    if (key === 'login' && req.method === 'GET') {
+      try {
+        res.writeHead(302, { Location: await googleCalendar.loginUrl(url.searchParams.get('return'), url.searchParams.get('hint')), 'Cache-Control': 'no-store' });
+        return res.end();
+      } catch (err) {
+        if (!(err instanceof GoogleCalendarError)) throw err;
+        return sendPage(res, err.status, 'Google Calendar', err.message, url.searchParams.get('return')?.startsWith('/') ? '/' : null);
+      }
+    }
+    if (key === 'callback' && req.method === 'GET') {
+      try {
+        const { returnTo, account } = await googleCalendar.callback(url.searchParams);
+        broadcast('calendar', { changed: true });
+        return sendPage(res, 200, 'Google Calendar connected', `${account.email || 'This account'} now shows on the display as ${account.name}.`, returnTo);
+      } catch (err) {
+        if (!(err instanceof GoogleCalendarError)) throw err;
+        return sendPage(res, err.status, 'Google sign-in failed', err.message, null);
+      }
+    }
+    const body = req.method === 'GET' || req.method === 'DELETE' ? null : await readBody(req);
+    const result = await googleCalendar.handle(req.method, parts, body);
+    if (req.method !== 'GET') broadcast('calendar', { changed: true });
     return send(res, 200, result);
   }
 
@@ -964,6 +1035,7 @@ export function createServer({
     youtube.stop();
     vacuum.stop();
     strava.stop();
+    googleCalendar.stop();
     for (const res of clients) res.end();
   });
 

@@ -22,6 +22,11 @@ export interface PlacePickerOptions {
   class?: string;
   /** Shown when nothing matches. */
   emptyText?: string;
+  /**
+   * Any typed text is a valid value (e.g. an event's address): it is offered as the last suggestion, and leaving
+   * the field keeps it instead of putting the last pick back.
+   */
+  freeText?: boolean;
 }
 
 export function placePicker(opts: PlacePickerOptions): HTMLElement {
@@ -106,6 +111,11 @@ export function placePicker(opts: PlacePickerOptions): HTMLElement {
       options.push(raw);
       rows.push(option(raw, opts.rawCode || 'Use this code'));
     }
+    const typed = input.value.trim();
+    if (opts.freeText && typed && !options.some((o) => o.toLowerCase() === typed.toLowerCase())) {
+      options.push(typed);
+      rows.push(option(typed, 'Use as typed'));
+    }
     if (!rows.length) rows.push(h('div', { class: 'picker-empty' }, opts.emptyText ?? 'No match. Try a city name or a 3-letter code.'));
     list.replaceChildren(...rows);
     list.hidden = false;
@@ -129,6 +139,8 @@ export function placePicker(opts: PlacePickerOptions): HTMLElement {
       if (!typed && current && opts.onClear) {
         current = '';
         opts.onClear();
+      } else if (opts.freeText && typed !== current) {
+        pick(typed);
       } else if (typed.toUpperCase() !== current.toUpperCase()) {
         input.value = current; // nothing picked: put the last value back
       }

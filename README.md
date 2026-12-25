@@ -39,7 +39,7 @@ Weather, calendars, to-do lists, timers, reminders, stocks, news, photos, Spotif
 | --- | --- | --- |
 | 🕒 **Clock** | Digital or analog clock for any time zone. | None |
 | 🌤️ **Weather** | Current conditions, hourly and 10-day forecast, US AQI air quality, peak UV, and a live Windy map (radar, rain, temperature, wind, gusts, clouds, humidity, pressure). Tap it for the 10-day forecast beside every map layer, plus National Weather Service alerts (with a bell notification), rain starting in the next two hours, highlights and the moon phase. | None ([Open-Meteo](https://open-meteo.com), no key) |
-| 📅 **Calendar** | Agenda, week and month views that merge several people's calendars, each in its own color. | A secret iCal link per calendar ([docs/CALENDAR.md](docs/CALENDAR.md)) |
+| 📅 **Calendar** | Agenda, week and month views that merge several people's calendars, each in its own color. Sign in several Gmail accounts to add and edit events by touch, and enter a month of work shifts in a minute with the shift painter. | A free Google OAuth client, then each person signs in on the screen; or a secret iCal link per calendar ([docs/CALENDAR.md](docs/CALENDAR.md)) |
 | ✅ **To-do** | Several named checklists, such as To-do and Groceries, kept in sync on every screen. | None |
 | ⏱️ **Timers & alarms** | Countdown timers and repeating wake-up alarms with sounds, snooze and fade-in. | None |
 | 📌 **Reminders** | One-off and repeating reminders that pop up with Done and Snooze buttons and a chime. | None |
@@ -127,7 +127,7 @@ The [`deploy/`](deploy) folder holds everything the Pi needs:
 | `pidisplay-cpu.service`, `chromium-kiosk-flags` | Smooth page swipes: the CPU stays at full speed, and the kiosk's Chromium draws pages on the CPU and skips the Pi's forced accessibility flag |
 | `../scripts/trace-swipe.mjs` | Run on the Pi (`node scripts/trace-swipe.mjs`) to measure one page swipe through the kiosk's local debugging port: frame gaps, main-thread time and drawing time |
 | `deploy.ps1` | Redeploys from a Windows laptop: pulls the latest commit, copies it to the Pi over SSH, and runs `update.sh` |
-| `calendars.ps1`, `photos.ps1`, `spotify.ps1`, `stocks.ps1`, `strava.ps1`, `vacuum.ps1` | Helpers that save calendar links, photo albums, API keys and logins on the Pi without putting them in git |
+| `calendars.ps1`, `calendar-google.ps1`, `photos.ps1`, `spotify.ps1`, `stocks.ps1`, `strava.ps1`, `vacuum.ps1` | Helpers that save calendar links, photo albums, API keys and logins on the Pi without putting them in git |
 
 First-time setup on a fresh Pi:
 
@@ -210,7 +210,11 @@ docs/                Widget guide and per-feature setup notes
 | GET | `/api/fares` | Farewatcher summary (`$PIDISPLAY_DATA/farewatcher.json`, written by `fare_watch.py` after each run), or `{ "available": false }`. |
 | GET | `/api/photos?source=all\|local\|google\|<album>` | Photo gallery list: uploaded photos in `$PIDISPLAY_DATA/photos/<album>/` and Google Photos shared albums linked in `$PIDISPLAY_DATA/photos.json` (links never returned). Each photo has `album`, `src` (screen size) and `thumb`; `albums` carries counts and per-album `error`. |
 | GET | `/api/photos/image?path=<album/file>&size=full\|thumb` | An uploaded photo shrunk to 1920x1080 (or a 400px square thumbnail) by ImageMagick and cached in `$PIDISPLAY_DATA/photos-cache/`; the original if ImageMagick is missing. |
-| GET | `/api/calendar?from=<ms>&to=<ms>&tz=America/Los_Angeles` | Events from the iCal feeds in `$PIDISPLAY_DATA/calendars.json` (secret, never returned), recurring events expanded, at most 62 days per call. Feeds cached 5 minutes. |
+| GET | `/api/calendar?from=<ms>&to=<ms>&tz=America/Los_Angeles` | Events from the signed-in Google accounts and the iCal feeds in `$PIDISPLAY_DATA/calendars.json` (secret, never returned), recurring events expanded, at most 62 days per call. Google cached 1 minute, feeds 5 minutes. |
+| POST/PATCH/DELETE | `/api/calendar/events` | Add, edit or delete an event on a signed-in Google calendar (`{account, calendar, title, allDay, start, end, …}`; edits and deletes take the event's `ref` and `scope` one/series). |
+| GET, PUT | `/api/calendar/shifts`, `/api/calendar/shifts/profile` | Shift painter: each person's shift buttons, calendar and reminder day, plus whose next month is due. |
+| GET, POST | `/api/calendar/shifts/month?account=&month=YYYY-MM&tz=` | A month of painted shifts (`{days: {date: shiftId}}`); POST saves only the difference to Google. |
+| GET/POST/PUT/DELETE | `/api/google/status`, `/client`, `/login`, `/callback`, `/account/<id>` | Google sign-in: status (no tokens), save the OAuth client, sign in on this screen, edit/reload/remove an account. |
 | GET | `/api/stocks` | Stocks widget state: watchlist, latest quotes (with a 30-day sparkline), alerts, settings, data source and credits used. The Pi polls prices itself (Twelve Data with a key in `$PIDISPLAY_DATA/stocks-key.json`, else Yahoo Finance) and fires alerts as bell notifications plus a `stocks-alert` event that plays the sound. |
 | PUT | `/api/stocks/symbols` · `/api/stocks/settings` | `{ "symbols": ["AAPL", ...] }` · `{ "refreshMinutes", "sound", "volume", "repeats" }`. POST `/api/stocks/refresh` fetches prices now; POST `/api/stocks/test` fires a test alert. |
 | POST / PUT / DELETE | `/api/stocks/alerts[/:id]` | `{ "symbol", "kind": "above" \| "below" \| "up" \| "down", "value" (price, or percent for up/down), "repeat": "once" \| "daily", "note", "enabled" }` |

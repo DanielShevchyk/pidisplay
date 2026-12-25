@@ -410,7 +410,8 @@ function normalizeConfig(raw) {
     });
 }
 
-export function createCalendar({ configFile, fetchImpl = globalThis.fetch, now = () => Date.now() }) {
+/** google (optional): the signed-in Google accounts (server/google-calendar.js), merged in beside the iCal feeds. */
+export function createCalendar({ configFile, fetchImpl = globalThis.fetch, now = () => Date.now(), google = null }) {
   const feeds = new Map(); // url -> { at, cal, error, errorAt }
   const inflight = new Map();
 
@@ -473,8 +474,11 @@ export function createCalendar({ configFile, fetchImpl = globalThis.fetch, now =
       if (toMs - fromMs > MAX_SPAN_DAYS * DAY) throw new CalendarError(400, `At most ${MAX_SPAN_DAYS} days at a time`);
       const zone = validZone(tz) ? tz : Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-      const config = await loadConfig();
-      if (!config) return { configured: false, calendars: [], events: [] };
+      const config = (await loadConfig()) ?? [];
+      const g = google ? await google.events(fromMs, toMs, zone).catch(() => null) : null;
+      const signIn = google ? await google.status().catch(() => null) : null;
+      const extra = google ? { google: { configured: Boolean(signIn?.configured), accounts: signIn?.accounts?.length ?? 0 } } : {};
+      if (!config.length && !g?.connected) return { configured: false, calendars: [], events: [], ...extra };
 
       const calendars = [];
       const events = [];
@@ -505,9 +509,14 @@ export function createCalendar({ configFile, fetchImpl = globalThis.fetch, now =
       );
       const order = new Map(config.map((c, i) => [c.id, i]));
       calendars.sort((a, b) => order.get(a.id) - order.get(b.id));
+      // Signed-in Google calendars first (they can be written to), then the read-only iCal feeds.
+      if (g?.connected) {
+        calendars.unshift(...g.calendars);
+        events.push(...g.events);
+      }
       const startMs = (e) => (e.allDay ? dateToMs(e.start, zone) : e.start);
       events.sort((a, b) => startMs(a) - startMs(b) || Number(b.allDay) - Number(a.allDay) || a.title.localeCompare(b.title));
-      return { configured: true, calendars, events };
+      return { configured: true, calendars, events, ...extra };
     },
   };
 }
