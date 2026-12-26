@@ -128,7 +128,7 @@ that file directly over SSH; it looks like this, and changes apply on the next r
 ## How it behaves
 
 - **Views fit the tile**: small shows today's date and what's next, wide/tall/large show an agenda, extra large a
-  week, full page a month. Pick a fixed view in the tile's ⚙ settings instead if you prefer.
+  week, full page a month. Pick a fixed view at any size in the tile's ⚙ settings instead: Agenda, This week (7 columns), Weeks (1 to 6 weeks starting with this one; set how many under "Weeks shown") or Whole month.
 - **Per-tile filter**: ⚙ → "Only these calendars" (e.g. `Dan`) makes a tile for one person.
 - **Touch**: tap a name to hide/show it, an event for details, a day (week/month) for its full list, ‹ › to move
   between weeks or months; it snaps back to today after two minutes.

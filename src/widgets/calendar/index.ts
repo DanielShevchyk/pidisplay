@@ -8,7 +8,7 @@ import { openAccounts } from './accounts';
 import { api, googleLogin, type CalEvent, type CalendarInfo, type Payload, type ShiftsStatus } from './shared';
 import './calendar.css';
 
-type View = 'auto' | 'agenda' | 'week' | 'month';
+type View = 'auto' | 'agenda' | 'week' | 'weeks' | 'month';
 
 interface CalendarConfig {
   view: View;
@@ -17,6 +17,8 @@ interface CalendarConfig {
   /** How far ahead the agenda looks. */
   days: number;
   weekStart: 'sunday' | 'monday';
+  /** Rows in the Weeks view, starting with this week. */
+  weeks: number;
   [key: string]: unknown;
 }
 
@@ -50,7 +52,7 @@ export default defineWidget<CalendarConfig>({
   sizes: ['small', 'medium', 'tall', 'large', 'xlarge', 'full'],
   defaultSize: 'large',
   supportsBar: true,
-  defaultConfig: { view: 'auto', calendars: '', days: 14, weekStart: 'sunday' },
+  defaultConfig: { view: 'auto', calendars: '', days: 14, weekStart: 'sunday', weeks: 2 },
   settings: [
     {
       key: 'view',
@@ -59,10 +61,12 @@ export default defineWidget<CalendarConfig>({
       options: [
         { value: 'auto', label: 'Fit to tile size' },
         { value: 'agenda', label: 'Agenda (list)' },
-        { value: 'week', label: 'Week' },
-        { value: 'month', label: 'Month' },
+        { value: 'week', label: 'This week (7 columns)' },
+        { value: 'weeks', label: 'Weeks (choose how many below)' },
+        { value: 'month', label: 'Whole month' },
       ],
     },
+    { key: 'weeks', label: 'Weeks shown in the Weeks view', type: 'number', min: 1, max: 6, step: 1 },
     { key: 'calendars', label: 'Only these calendars (blank = all)', type: 'text', placeholder: 'e.g. Dan, Family' },
     { key: 'days', label: 'Agenda days ahead', type: 'number', min: 1, max: 60, step: 1 },
     {
@@ -101,10 +105,16 @@ export default defineWidget<CalendarConfig>({
     let due: ShiftsStatus['due'] = [];
     let dueTimer = 0;
 
+    const weeksShown = () => Math.min(6, Math.max(1, Math.round(Number(config.weeks)) || 2));
     const range = () => {
       if (view === 'week') {
         const from = addDays(startOfWeek(today, weekStart), offset * 7);
         return { from, to: addDays(from, 7) };
+      }
+      if (view === 'weeks') {
+        const n = weeksShown();
+        const from = addDays(startOfWeek(today, weekStart), offset * 7 * n);
+        return { from, to: addDays(from, 7 * n) };
       }
       if (view === 'month') {
         const first = new Date(today.getFullYear(), today.getMonth() + offset, 1);
@@ -171,6 +181,9 @@ export default defineWidget<CalendarConfig>({
       if (view === 'week') {
         title = weekTitle(r.from);
         body = renderWeek(ctx, r.from);
+      } else if (view === 'weeks') {
+        title = weekTitle(r.from, weeksShown() * 7);
+        body = renderMonth(ctx, r.from, null, weeksShown());
       } else if (view === 'month') {
         title = r.first!.toLocaleDateString([], { month: 'long', year: 'numeric' });
         body = renderMonth(ctx, r.from, r.first!);
@@ -437,17 +450,19 @@ function renderWeek(ctx: RenderCtx, from: Date) {
   return h('div', { class: 'cal-week' }, ...cols);
 }
 
-function renderMonth(ctx: RenderCtx, from: Date, first: Date) {
-  const max = MONTH_CHIPS[ctx.placement] ?? 2;
+/** A month grid (first = the month shown; days of other months dimmed), or `rows` weeks from `from`. */
+function renderMonth(ctx: RenderCtx, from: Date, first: Date | null, rows = 6) {
+  // Fewer rows leave taller days, so more events fit in each.
+  const max = Math.min(6, Math.max(1, Math.floor(((MONTH_CHIPS[ctx.placement] ?? 2) * 6) / rows)));
   const heads = Array.from({ length: 7 }, (_, i) =>
     h('div', { class: 'cal-mhead' }, addDays(from, i).toLocaleDateString([], { weekday: 'short' })),
   );
   const cells: HTMLElement[] = [];
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < rows * 7; i++) {
     const day = addDays(from, i);
     const items = onDay(ctx.events, day);
     const cls = ['cal-mcell'];
-    if (day.getMonth() !== first.getMonth()) cls.push('other');
+    if (first && day.getMonth() !== first.getMonth()) cls.push('other');
     if (sameDay(day, ctx.today)) cls.push('today');
     cells.push(
       h(
@@ -459,7 +474,7 @@ function renderMonth(ctx: RenderCtx, from: Date, first: Date) {
       ),
     );
   }
-  return h('div', { class: 'cal-month' }, ...heads, ...cells);
+  return h('div', { class: 'cal-month', style: `grid-template-rows: auto repeat(${rows}, minmax(0, 1fr))` }, ...heads, ...cells);
 }
 
 function chip(e: CalEvent, ctx: RenderCtx, withTime: boolean) {
@@ -618,8 +633,8 @@ function whenShort(e: CalEvent, today: Date) {
   return `${day}${clock(s)}`;
 }
 
-function weekTitle(from: Date) {
-  const to = addDays(from, 6);
+function weekTitle(from: Date, days = 7) {
+  const to = addDays(from, days - 1);
   const sameMonth = from.getMonth() === to.getMonth();
   const a = from.toLocaleDateString([], { month: 'short', day: 'numeric' });
   const b = to.toLocaleDateString([], sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' });
