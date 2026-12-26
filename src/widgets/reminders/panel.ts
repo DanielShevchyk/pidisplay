@@ -122,7 +122,7 @@ export function renderPanel(el: HTMLElement, opts: PanelOpts = {}): () => void {
     const time = at ? new Date(at) : null;
     return h(
       'button',
-      { class: `rem-row${r.completedAt ? ' done' : ''}${!r.enabled && !r.completedAt ? ' off' : ''}`, onclick: () => openEditor(r, back) },
+      { class: `rem-row${r.completedAt ? ' done' : ''}${!r.enabled && !r.completedAt ? ' off' : ''}`, onclick: () => !r.source && openEditor(r, back) },
       h('span', { class: 'rem-time' }, time ? formatAlarmTime(time.getHours(), time.getMinutes()) : formatAlarmTime(r.hour, r.minute)),
       h(
         'span',
@@ -139,7 +139,7 @@ export function renderPanel(el: HTMLElement, opts: PanelOpts = {}): () => void {
       { class: 'rem-row rem-due' },
       h(
         'button',
-        { class: 'rem-text', onclick: () => openEditor(r, back) },
+        { class: 'rem-text', onclick: () => !r.source && openEditor(r, back) },
         h('span', { class: 'rem-title' }, r.title),
         h('span', { class: 'rem-meta' }, [r.dueAt !== null ? formatWhen(r.dueAt) : '', r.notes].filter(Boolean).join(' · ')),
       ),

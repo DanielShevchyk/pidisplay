@@ -124,6 +124,8 @@ const formatClock = (hour, minute) =>
   new Date(2000, 0, 1, hour, minute).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 export function createReminders({ load, save, notify, broadcast, sound, now = Date.now, tickMs = 1000 }) {
+  /** Other features' Done handlers, by source (see raise()). */
+  const doneHandlers = new Map();
   let state = { settings: { ...DEFAULT_SETTINGS }, reminders: [] };
   let saving = Promise.resolve();
   let counter = 0;
@@ -167,7 +169,7 @@ export function createReminders({ load, save, notify, broadcast, sound, now = Da
     const time = formatClock(when.getHours(), when.getMinutes());
     const at = sameDay ? time : `${when.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
     notify({
-      title: `📌 ${r.title}`,
+      title: `${r.mark ?? '📌'} ${r.title}`,
       body: [late ? `Missed while the display was off (${at})` : at, r.notes].filter(Boolean).join(' · '),
       level: late ? 'warning' : 'alert',
     });
@@ -319,6 +321,7 @@ export function createReminders({ load, save, notify, broadcast, sound, now = Da
       state.reminders = state.reminders.filter((r) => !r.completedAt);
     } else if (id && method === 'PUT' && !action) {
       const r = find(id);
+      if (r.source) throw new RemindersError(409, 'This one comes from another tile; change it there');
       Object.assign(r, fields(body, r));
       // Editing a finished one-time reminder (e.g. moving its date) brings it back.
       if (body.enabled !== false) r.completedAt = null;
@@ -328,8 +331,9 @@ export function createReminders({ load, save, notify, broadcast, sound, now = Da
       state.reminders = state.reminders.filter((r) => r.id !== id);
     } else if (id && method === 'POST' && action === 'done') {
       const r = find(id);
-      if (r.test) {
+      if (r.test || r.source) {
         state.reminders = state.reminders.filter((x) => x.id !== id);
+        if (r.source) doneHandlers.get(r.source)?.(r.key, t);
       } else {
         // A one-time reminder is finished; a repeating one waits for its next time.
         if (r.repeat === 'none' || r.nextAt === null) r.completedAt = t;
@@ -347,9 +351,50 @@ export function createReminders({ load, save, notify, broadcast, sound, now = Da
     return snapshot();
   }
 
+  /**
+   * Another feature (trash day) asks for a one-off reminder that comes due now, with the same
+   * popup, chime, snooze and bell as any other. It is removed on Done, which calls the source's
+   * onDone(key). Raising the same source + key again replaces the earlier one.
+   */
+  async function raise({ source, key, title, notes = '', mark }) {
+    await ready;
+    const t = now();
+    state.reminders = state.reminders.filter((r) => !(r.source === source && r.key === key));
+    const d = new Date(t);
+    const r = {
+      id: newId(),
+      ...fields({ title, notes, date: dateKey(d), hour: d.getHours(), minute: d.getMinutes(), repeat: 'none' }, null),
+      source,
+      key,
+      mark: mark ?? null,
+      createdAt: t,
+      completedAt: null,
+    };
+    settle(r, t);
+    Object.assign(r, { enabled: false, nextAt: null, state: 'snoozed', snoozeUntil: t });
+    state.reminders.push(r);
+    commit();
+    tick();
+  }
+
+  /** Takes back raised reminders of a source whose key passes test (e.g. the pickup went by). */
+  async function dismiss(source, test = () => true) {
+    await ready;
+    const before = state.reminders.length;
+    state.reminders = state.reminders.filter((r) => !(r.source === source && test(r.key)));
+    if (state.reminders.length !== before) commit();
+  }
+
+  /** Keys of a source's reminders that are still waiting (due or snoozed). */
+  const raised = (source) => state.reminders.filter((r) => r.source === source).map((r) => r.key);
+
   return {
     ready,
     handle,
+    raise,
+    dismiss,
+    raised,
+    onDone: (source, fn) => doneHandlers.set(source, fn),
     tick,
     snapshot,
     flush: () => saving,

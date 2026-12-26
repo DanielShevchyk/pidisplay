@@ -18,6 +18,7 @@ import { createKiosk } from './kiosk.js';
 import { createNetwork, NetworkError } from './network.js';
 import { createTimers, TimersError } from './timers.js';
 import { createReminders, RemindersError } from './reminders.js';
+import { createTrash, TrashError } from './trash.js';
 import { createSpotify, SpotifyError } from './spotify.js';
 import { createAudio, AudioError } from './audio.js';
 import { createStocks, StocksError } from './stocks.js';
@@ -311,6 +312,16 @@ export function createServer({
     tickMs: timerTickMs,
   });
 
+  // Trash day: pickup schedule and take-the-bins-out reminders (raised through reminders).
+  const trashFile = path.join(dataDir, 'trash.json');
+  const trash = createTrash({
+    load: () => readJson(trashFile, null),
+    save: (value) => writeJson(trashFile, value),
+    broadcast: (snapshot) => broadcast('trash', snapshot),
+    reminders,
+    tickMs: Math.max(timerTickMs, 1000) * 30,
+  });
+
   // Morning check-in questions, settings and every day's answers.
   const checkinFile = path.join(dataDir, 'checkin.json');
   const checkin = createCheckin({
@@ -525,6 +536,16 @@ export function createServer({
         return send(res, 200, await reminders.handle(req.method, parts, body));
       } catch (err) {
         if (err instanceof RemindersError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+
+    if (resource === 'trash') {
+      try {
+        const body = req.method === 'GET' || req.method === 'DELETE' ? null : await readBody(req);
+        return send(res, 200, await trash.handle(req.method, parts, body));
+      } catch (err) {
+        if (err instanceof TrashError) throw new HttpError(err.status, err.message);
         throw err;
       }
     }
@@ -1027,6 +1048,7 @@ export function createServer({
     clearInterval(faresWatch);
     timers.stop();
     reminders.stop();
+    trash.stop();
     checkin.stop();
     stocks.stop();
     voice.stop();

@@ -30,6 +30,8 @@ export interface Reminder {
   snoozeUntil: number | null;
   completedAt: number | null;
   test?: boolean;
+  /** Raised by another feature (e.g. 'trash'), removed on Done and not editable here. */
+  source?: string | null;
 }
 
 export type ReminderInput = Pick<Reminder, 'title' | 'notes' | 'date' | 'hour' | 'minute' | 'repeat' | 'interval' | 'days' | 'until' | 'sound'> & {
