@@ -18,6 +18,7 @@ export const DEFAULT_CONFIG = {
   pickupDay: null,
   bins: [
     { id: 'trash', name: 'Trash', color: 'gray', every: 1, anchor: null },
+    { id: 'green', name: 'Green waste', color: 'green', every: 1, anchor: null },
     { id: 'recycling', name: 'Recycling', color: 'blue', every: 2, anchor: null },
   ],
   evening: { on: true, hour: 19, minute: 0 },

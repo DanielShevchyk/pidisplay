@@ -77,7 +77,7 @@ export function openChangeSheet(p: Pickup) {
 const PRESETS: Omit<Bin, 'id' | 'anchor'>[] = [
   { name: 'Trash', color: 'gray', every: 1 },
   { name: 'Recycling', color: 'blue', every: 2 },
-  { name: 'Yard waste', color: 'green', every: 2 },
+  { name: 'Green waste', color: 'green', every: 1 },
   { name: 'Compost', color: 'brown', every: 1 },
   { name: 'Glass', color: 'yellow', every: 4 },
 ];
