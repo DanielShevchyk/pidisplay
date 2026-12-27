@@ -1,0 +1,140 @@
+.npr { height: 100%; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.npr.size-bar { height: auto; }
+
+.npr .npr-icon-btn {
+  min-width: 56px;
+  height: 56px;
+  padding: 0 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.npr .npr-icon-btn .ico { width: 24px; height: 24px; }
+.npr .npr-up { transform: rotate(90deg); }
+
+/* ---- Big choice buttons (hourly news, stations) ---- */
+
+.npr-choices { flex: 1 1 auto; min-height: 0; display: flex; gap: 10px; }
+.size-small .npr-choices { flex-direction: column; }
+
+.npr-choice {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+}
+.npr-choice:active { transform: scale(0.98); }
+.npr-choice.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.npr-choice.on .npr-choice-sub { color: inherit; opacity: 0.8; }
+.npr-choice-icon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+}
+.npr-choice-icon .ico { width: 24px; height: 24px; }
+.npr-choice-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.npr-choice-title { font-weight: 600; font-size: clamp(16px, 7cqh, 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.npr-choice-sub { color: var(--text-dim); font-size: clamp(13px, 5cqh, 17px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.npr-news.big { flex: 0 0 auto; min-height: 84px; }
+.npr-news.big .npr-choice-icon { width: 56px; height: 56px; }
+.npr-news.big .npr-choice-title { font-size: clamp(18px, 4cqh, 26px); }
+.size-small .npr-choice { padding: 8px 10px; gap: 8px; }
+.size-small .npr-choice-icon { width: 36px; height: 36px; }
+
+/* ---- Now playing ---- */
+
+.npr-now {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.npr-now.error .npr-now-sub { color: var(--danger); }
+.npr-now.idle { justify-content: space-between; }
+.size-small .npr-now { flex: 1 1 auto; flex-direction: column; justify-content: center; align-items: stretch; text-align: center; }
+.size-small .npr-controls { justify-content: center; }
+.npr-now-info { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.size-small .npr-now-info { flex: 0 0 auto; }
+.npr-now-title { font-weight: 600; font-size: clamp(16px, 6cqh, 24px); display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.size-small .npr-now-title { justify-content: center; }
+.npr-now-sub { color: var(--text-dim); font-size: clamp(13px, 4.5cqh, 17px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.npr-live-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: npr-pulse 1.6s ease-in-out infinite; }
+@keyframes npr-pulse { 50% { opacity: 0.35; } }
+.npr-controls { display: flex; gap: 8px; }
+.npr-progress { display: flex; align-items: center; gap: 10px; }
+.npr-track { flex: 1 1 auto; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.npr-track i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.25s linear; }
+.npr-time { flex: 0 0 auto; min-width: 82px; text-align: right; color: var(--text-dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.npr-volume { display: flex; align-items: center; gap: 6px; }
+.npr-volume-num { min-width: 48px; text-align: center; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+/* ---- Header and station list ---- */
+
+.npr-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; }
+.npr-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 22px; letter-spacing: 0.04em; }
+.npr-brand .ico { width: 24px; height: 24px; }
+.npr-label {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 14px;
+  font-weight: 600;
+}
+.npr-stations {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  align-content: start;
+  gap: 10px;
+}
+.npr-stations > .npr-choice, .npr-edit-row > .npr-choice { min-height: 72px; }
+.npr-stations.editing { grid-template-columns: 1fr; }
+.npr-stations .npr-choice-title { font-size: 19px; }
+.npr-stations .npr-choice-sub { font-size: 15px; }
+.npr-head-tools { display: flex; align-items: center; gap: 8px; }
+.npr-edit-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.npr-add { min-height: 72px; border-radius: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.npr-choices > .npr-add { flex: 1 1 0; min-height: 64px; }
+.npr-sheet-note { color: var(--text-dim); margin: 12px 0 0; }
+
+/* ---- Top bar ---- */
+
+.npr-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 6px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+}
+.npr-bar > .ico { width: 22px; height: 22px; }
+.npr-bar-title { display: inline-block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.npr-bar .npr-icon-btn { min-width: 44px; height: 44px; }

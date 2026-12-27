@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createWeather, WeatherError } from './weather.js';
 import { createNews, NewsError } from './news.js';
 import { createSnow, SnowError } from './snow.js';
+import { createNpr, NprError } from './npr.js';
 import { createSystem } from './system.js';
 import { createCalendar, CalendarError } from './calendar.js';
 import { createGoogleCalendar, GoogleCalendarError } from './google-calendar.js';
@@ -189,6 +190,7 @@ export function createServer({
   });
   const news = createNews({ fetchImpl });
   const snow = createSnow({ fetchImpl });
+  const npr = createNpr({ fetchImpl });
   // Secret iCal feed URLs, edited by hand on the Pi; see docs/CALENDAR.md.
   // Google accounts signed in for reading and writing (tokens in google-calendar.json, mode 600); see docs/CALENDAR.md.
   googleCalendar ??= createGoogleCalendar({
@@ -752,6 +754,16 @@ export function createServer({
         return send(res, 200, await news.get({ sections: q.get('sections') ?? undefined, location: q.get('location') ?? '' }));
       } catch (err) {
         if (err instanceof NewsError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+
+    if (resource === 'npr' && req.method === 'GET' && (key === 'newscast' || key === 'stations')) {
+      try {
+        if (key === 'newscast') return send(res, 200, await npr.newscast());
+        return send(res, 200, await npr.stations(url.searchParams.get('q') ?? ''));
+      } catch (err) {
+        if (err instanceof NprError) throw new HttpError(err.status, err.message);
         throw err;
       }
     }
