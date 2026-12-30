@@ -361,6 +361,19 @@ export function createServer({
     load: () => readJson(vacuumFile, null),
     save: (value) => writeJson(vacuumFile, value),
     broadcast: (snapshot) => broadcast('vacuum', snapshot),
+    // Kept on the Pi only: a product photo isn't ours to put in the (public) repo.
+    findImage: async () => {
+      for (const ext of ['.png', '.webp', '.jpg']) {
+        const file = path.join(dataDir, `vacuum-robot${ext}`);
+        try {
+          const st = await fs.stat(file);
+          return { file, type: MIME[ext], version: String(Math.round(st.mtimeMs)) };
+        } catch {
+          // try the next one
+        }
+      }
+      return null;
+    },
     notify: (n) => void addNotification({ ...n, source: 'Vacuum' }).catch(() => {}),
   });
 
@@ -608,7 +621,12 @@ export function createServer({
     if (resource === 'vacuum') {
       try {
         const body = req.method === 'POST' ? await readBody(req) : null;
-        return send(res, 200, await vacuum.handle(req.method, parts, body));
+        const result = await vacuum.handle(req.method, parts, body);
+        if (key === 'image' && req.method === 'GET') {
+          res.writeHead(200, { 'Content-Type': result.type, 'Cache-Control': 'public, max-age=31536000, immutable' });
+          return createReadStream(result.file).pipe(res);
+        }
+        return send(res, 200, result);
       } catch (err) {
         if (err instanceof VacuumError) throw new HttpError(err.status, err.message);
         throw err;

@@ -40,6 +40,19 @@
 @keyframes vac-blink { to { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .vac-robot svg, .vac-robot * { animation: none !important; } }
 
+/* A photo of the robot (saved on the Pi) in place of the drawing; a soft glow under it shows the status. */
+.vac-photo { position: relative; }
+.vac-photo { display: flex; justify-content: center; }
+.vac-photo img { position: relative; z-index: 1; width: auto; max-width: 100%; height: clamp(110px, 34cqh, 220px); object-fit: contain; display: block; }
+.vac-small-art.vac-photo img, .vac-wide .vac-photo img { height: 100%; max-height: 150px; }
+.vac-message-art.vac-photo img { height: min(44cqh, 220px); }
+.vac-photo::before { content: ''; position: absolute; left: 8%; right: 8%; bottom: 2%; height: 22%; border-radius: 50%; background: var(--text-dim); opacity: 0.15; filter: blur(8px); }
+.vac-photo.docked::before { background: var(--success); opacity: 0.35; }
+.vac-photo.cleaning::before, .vac-photo.returning::before { background: #6ab7ff; opacity: 0.45; }
+.vac-photo.paused::before { background: var(--warning); opacity: 0.35; }
+.vac-photo.error::before { background: var(--danger); opacity: 0.5; }
+.vac-photo.off img { filter: grayscale(1) brightness(0.8); }
+
 /* ---- Pieces ---- */
 .vac-battery { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vac-gauge { position: relative; width: 1.6em; height: 0.8em; border: 2px solid currentColor; border-radius: 4px; opacity: 0.9; }

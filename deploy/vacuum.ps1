@@ -4,13 +4,19 @@
 #   .\deploy\vacuum.ps1 -Email you@example.com -Robot "Downstairs"   pick a robot by its app name (only with several)
 #   .\deploy\vacuum.ps1                                    show whether PiDisplay can reach the robot
 #   .\deploy\vacuum.ps1 -Remove                            forget the login
+#   .\deploy\vacuum.ps1 -Image dreame                      use Dreame's product photo of the L40 Ultra on the tile
+#   .\deploy\vacuum.ps1 -Image C:\pics\robot.png           or any photo (a file here, or an https:// link)
+#   .\deploy\vacuum.ps1 -Image none                        back to the drawn robot
+# The photo is kept only on the Pi (~/pidisplay-data/vacuum-robot.*), not in git: it's Dreame's picture, not ours to publish.
 # The login is kept only on the Pi, in ~/pidisplay-data/dreame.json (readable by dan only), never in git and
 # never sent to the browser. Regions: us, eu, cn, ru, sg (the server your Dreamehome account was made on).
 # If you sign in to the Dreamehome app with Google or Apple, set a password in the app first. See docs/VACUUM.md.
-param([string]$Email, [ValidateSet('us', 'eu', 'cn', 'ru', 'sg')][string]$Region = 'us', [string]$Robot, [switch]$Remove, [string]$PiHost = 'dan@piboy')
+param([string]$Email, [AllowEmptyString()][string]$Image, [ValidateSet('us', 'eu', 'cn', 'ru', 'sg')][string]$Region = 'us', [string]$Robot, [switch]$Remove, [string]$PiHost = 'dan@piboy')
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $file = '~/pidisplay-data/dreame.json'
+# Dreame's own product photo of the L40 Ultra (their store's CDN); downloaded straight to the Pi.
+$DefaultImage = 'https://cdn.shopify.com/s/files/1/0553/1320/3405/files/bf-25-L40_Ultra.webp?v=1764828664'
 
 if ($Email) {
   $Email = $Email.Trim()
@@ -29,6 +35,28 @@ if ($Email) {
   ssh $PiHost "rm -f $file ~/pidisplay-data/vacuum.json"
   if ($LASTEXITCODE -ne 0) { throw 'Removing the login on the Pi failed' }
   Write-Host 'Login removed.'
+}
+
+if ($PSBoundParameters.ContainsKey('Image')) {
+  $clear = 'rm -f ~/pidisplay-data/vacuum-robot.png ~/pidisplay-data/vacuum-robot.webp ~/pidisplay-data/vacuum-robot.jpg'
+  if ($Image -eq 'none') {
+    ssh $PiHost $clear
+    Write-Host 'Back to the drawn robot.'
+  } else {
+    if (-not $Image -or $Image -eq 'dreame') { $Image = $DefaultImage }
+    if ($Image -match '^https://') {
+      $ext = if ($Image -match '\.(png|webp|jpg)(\?|$)') { $Matches[1] } else { 'png' }
+      ssh $PiHost "$clear; curl -fsSL -o ~/pidisplay-data/vacuum-robot.$ext.tmp '$Image' && mv ~/pidisplay-data/vacuum-robot.$ext.tmp ~/pidisplay-data/vacuum-robot.$ext"
+    } else {
+      $ext = [IO.Path]::GetExtension($Image).TrimStart('.').ToLower() -replace 'jpeg', 'jpg'
+      if ($ext -notin 'png', 'webp', 'jpg') { throw 'Use a .png, .webp or .jpg picture.' }
+      ssh $PiHost $clear
+      scp $Image "${PiHost}:~/pidisplay-data/vacuum-robot.$ext"
+    }
+    if ($LASTEXITCODE -ne 0) { throw 'Saving the photo on the Pi failed' }
+    Write-Host 'Robot photo saved on the Pi.'
+  }
+  if (-not $Email -and -not $Remove) { ssh $PiHost "curl -s -X POST http://127.0.0.1:8080/api/vacuum/reload > /dev/null"; exit }
 }
 
 $path = if ($Email -or $Remove) { '/api/vacuum/reload' } else { '/api/vacuum/refresh' }

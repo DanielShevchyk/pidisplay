@@ -225,7 +225,10 @@ export function createVacuum({
   autoStart = true,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
+  // A photo of the robot saved on the Pi by deploy/vacuum.ps1 (-Image): resolves to {file, type, version} or null.
+  findImage = async () => null,
 } = {}) {
+  let image = null;
   let cloud = null;
   let config = null;
   let device = null;
@@ -255,6 +258,7 @@ export function createVacuum({
     rooms: rooms?.rooms ?? [],
     mapName: rooms?.mapName ?? null,
     hasMap: Boolean(rooms?.picture),
+    image: image ? image.version : null,
     updatedAt: updatedAt ? new Date(updatedAt).toISOString() : null,
     labels: { suction: SUCTION, modes: MODES },
   });
@@ -501,6 +505,7 @@ export function createVacuum({
   }
 
   async function reload() {
+    image = await findImage().catch(() => null);
     clearTimer(timer);
     failures = 0;
     status = 'connecting';
@@ -543,6 +548,11 @@ export function createVacuum({
       const [, key] = parts;
       if (method === 'GET' && !key) return snapshot();
       if (method === 'GET' && key === 'map') return this.map();
+      if (method === 'GET' && key === 'image') {
+        image = await findImage().catch(() => null);
+        if (!image) throw new VacuumError(404, 'No robot photo saved');
+        return { file: image.file, type: image.type };
+      }
       if (method === 'POST' && key === 'refresh') return this.refresh();
       if (method === 'POST' && key === 'reload') return reload();
       if (method === 'POST' && key === 'command') return command(body);

@@ -32,6 +32,7 @@ Dreame has no public API. PiDisplay signs in to the same cloud the Dreamehome ap
 | `.\deploy\vacuum.ps1` | Shows whether PiDisplay can reach the robot. |
 | `.\deploy\vacuum.ps1 -Email you@example.com -Region eu` | For an account on another Dreame server: `us` (default), `eu`, `cn`, `ru`, `sg`. Use the region your account was created in. |
 | `.\deploy\vacuum.ps1 -Email you@example.com -Robot "Downstairs"` | With several robots on the account, picks one by its name in the app. Otherwise the first robot vacuum is used. |
+| `.\deploy\vacuum.ps1 -Image dreame` | Shows Dreame's product photo of the L40 Ultra on the tile instead of the drawn robot. `-Image C:\path\photo.png` (or an https:// link) uses any picture; `-Image none` goes back to the drawing. The photo is saved only on the Pi, never in git. |
 | `.\deploy\vacuum.ps1 -Remove` | Deletes the saved login and the cached rooms from the Pi. |
 
 ### Signed in with Google or Apple?

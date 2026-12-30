@@ -213,6 +213,16 @@ test('an empty clean tank or a full dirty tank shows on the tile and rings once'
   assert.deepEqual(notes.map((n) => n.title), ['L40 Ultra: The clean water tank is empty', 'L40 Ultra: The dirty water tank is full (or out)']);
 });
 
+test('a robot photo saved on the Pi is offered to the screens', async () => {
+  const none = setup();
+  assert.equal((await none.vac.reload()).image, null);
+  await assert.rejects(none.vac.handle('GET', ['vacuum', 'image'], null), (err) => err.status === 404);
+  const photo = { file: '/data/vacuum-robot.png', type: 'image/png', version: '123' };
+  const vac = createVacuum({ loadConfig: async () => null, findImage: async () => photo, autoStart: false, setTimer: () => 0, clearTimer: () => {} });
+  assert.equal((await vac.reload()).image, '123');
+  assert.deepEqual(await vac.handle('GET', ['vacuum', 'image'], null), { file: photo.file, type: photo.type });
+});
+
 test('a wrong password shows as a sign-in problem', async () => {
   const { vac } = setup({ authFail: true });
   const s = await vac.reload();

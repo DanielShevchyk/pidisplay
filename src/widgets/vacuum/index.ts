@@ -38,6 +38,8 @@ interface Snapshot {
   rooms: Room[];
   mapName: string | null;
   hasMap: boolean;
+  /** Version of the robot photo saved on the Pi, or null to use the drawing. */
+  image: string | null;
   updatedAt: string | null;
   labels: { suction: string[]; modes: Record<string, string> };
 }
@@ -164,7 +166,7 @@ function createView(ctx: WidgetContext, repaint: () => void) {
         return h(
           'div',
           { class: 'vac-small', onclick: (e: Event) => (e.target as HTMLElement).closest('button') || openControls() },
-          robotArt(st.phase, 'vac-small-art'),
+          robotPic(st.phase, 'vac-small-art'),
           h(
             'div',
             { class: 'vac-small-info' },
@@ -178,7 +180,7 @@ function createView(ctx: WidgetContext, repaint: () => void) {
       const head = h(
         'div',
         { class: 'vac-head', onclick: openControls },
-        robotArt(st.phase, 'vac-head-art'),
+        robotPic(st.phase, 'vac-head-art'),
         h(
           'div',
           { class: 'vac-head-text' },
@@ -218,7 +220,7 @@ function createView(ctx: WidgetContext, repaint: () => void) {
         h(
           'div',
           { class: 'vac-head' },
-          robotArt(st.phase, 'vac-head-art'),
+          robotPic(st.phase, 'vac-head-art'),
           h('div', { class: 'vac-head-text' }, h('div', { class: 'vac-label big' }, st.label), h('div', { class: 'vac-head-meta' }, battery(st), phasePill(st))),
         ),
         statusLine(s),
@@ -416,8 +418,18 @@ function phasePill(st: RobotState) {
   return h('span', { class: `vac-pill ${st.phase}` }, h('span', { class: `vac-dot ${st.phase}` }), PHASE_WORD[st.phase]);
 }
 
+/** The robot: its photo when one is saved on the Pi, else the drawing (which also shows a status light). */
+function robotPic(phase: string, cls = ''): HTMLElement {
+  if (!latest?.image) return robotArt(phase, cls);
+  const el = h('span', { class: `vac-robot vac-photo ${phase} ${cls}`, 'aria-hidden': 'true' });
+  const img = h('img', { src: `/api/vacuum/image?v=${encodeURIComponent(latest.image)}`, alt: '', draggable: 'false' }) as HTMLImageElement;
+  img.onerror = () => el.replaceWith(robotArt(phase, cls));
+  el.append(img);
+  return el;
+}
+
 function message(phase: string, text: string, extra?: Node) {
-  return h('div', { class: 'vac-message' }, robotArt(phase, 'vac-message-art'), h('div', {}, text), extra);
+  return h('div', { class: 'vac-message' }, robotPic(phase, 'vac-message-art'), h('div', {}, text), extra);
 }
 
 // ---- Room map -----------------------------------------------------------
